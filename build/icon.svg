@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2a20"/>
+      <stop offset="1" stop-color="#1e1611"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824px rounded square centred in 1024 -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#d9b98c" stroke-width="22" stroke-dasharray="4 26" stroke-linecap="round"/>
+  <path d="M342 450h300v110a110 110 0 0 1-110 110h-80a110 110 0 0 1-110-110z" fill="#efe2cc"/>
+  <path d="M642 480h28a46 46 0 0 1 0 92h-28" fill="none" stroke="#efe2cc" stroke-width="30"/>
+  <path d="M420 400c0-34 34-34 34-68M492 400c0-34 34-34 34-68M564 400c0-34 34-34 34-68" fill="none" stroke="#d9b98c" stroke-width="22" stroke-linecap="round"/>
+  <rect x="312" y="690" width="400" height="20" rx="10" fill="#d9b98c"/>
+</svg>
