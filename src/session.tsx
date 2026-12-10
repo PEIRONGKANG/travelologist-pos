@@ -1,17 +1,16 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from './db';
+import { audit, db, PERMS } from './db';
 import { roleCan } from './auth';
-import { verifyCredentials } from './logic/login';
+import { cloud, CloudError, toLocalStaff, type CloudStaff, type LoginResult } from './cloud';
 import { CredentialForm } from './ui/credentials';
 import type { Perm, Role, Staff } from './types';
 import { Modal } from './ui/kit';
-import { PERMS } from './db';
 
 interface AuthRequest {
   perm: Perm;
   title: string;
-  /** Ask for a PIN even when the signed-in user holds the permission. */
+  /** Ask for 工号 + PIN even when the signed-in user holds the permission. */
   confirm: boolean;
   resolve: (s: Staff | null) => void;
 }
@@ -19,9 +18,14 @@ interface AuthRequest {
 interface Session {
   staff: Staff;
   role: Role | undefined;
+  roles: Role[];
   can: (p: Perm) => boolean;
-  /** Ask someone holding `perm` to authorise with their PIN. Resolves to that person, or null if cancelled. */
+  /** Ask someone holding `perm` to authorise with their 工号 + PIN (checked in the cloud). Resolves to that person, or null. */
   authorize: (perm: Perm, title: string, opts?: { confirm?: boolean }) => Promise<Staff | null>;
+  /** Call the cloud with this session's token. An expired session logs out. */
+  api: <T = unknown>(action: string, params?: Record<string, unknown>) => Promise<T>;
+  /** Reload my account and roles from the cloud (after editing roles). */
+  refresh: () => Promise<void>;
   toast: (msg: string, kind?: 'ok' | 'err') => void;
   logout: () => void;
 }
@@ -37,8 +41,17 @@ export function useStaffNames() {
   return useLiveQuery(async () => new Map((await db.staff.toArray()).map((s) => [s.id, s.name])), [], new Map<string, string>());
 }
 
-export function SessionProvider(props: { staff: Staff; onLogout: () => void; children: ReactNode }) {
-  const role = useLiveQuery(() => db.roles.get(props.staff.roleId), [props.staff.roleId]);
+/** Keep a local copy of cloud accounts (no PIN) and roles, so names show on orders, receipts and logs offline. */
+export async function cacheAccounts(staff: CloudStaff[], roles?: Role[]) {
+  await db.staff.bulkPut(staff.map(toLocalStaff));
+  if (roles) await db.roles.bulkPut(roles);
+}
+
+export function SessionProvider(props: { login: LoginResult; onLogout: () => void; children: ReactNode }) {
+  const token = props.login.token;
+  const [role, setRole] = useState<Role>(props.login.role);
+  const [roles, setRoles] = useState<Role[]>(props.login.roles);
+  const staff = toLocalStaff(props.login.staff);
   const [req, setReq] = useState<AuthRequest | null>(null);
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: 'ok' | 'err' }[]>([]);
   const tid = useRef(0);
@@ -51,16 +64,43 @@ export function SessionProvider(props: { staff: Staff; onLogout: () => void; chi
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 5000 : 2600);
   }, []);
 
+  const { onLogout } = props;
+  const api = useCallback(async <T,>(action: string, params: Record<string, unknown> = {}) => {
+    try {
+      return await cloud<T>(action, { ...params, token });
+    } catch (e) {
+      if (e instanceof CloudError && e.status === 401) {
+        toast(e.message, 'err');
+        onLogout();
+      }
+      throw e;
+    }
+  }, [token, toast, onLogout]);
+
+  const refresh = useCallback(async () => {
+    const r = await api<{ staff: CloudStaff; role: Role; roles: Role[] }>('me');
+    setRole(r.role);
+    setRoles(r.roles);
+    await cacheAccounts([r.staff], r.roles);
+  }, [api]);
+
   const authorize = useCallback(
     (perm: Perm, title: string, opts?: { confirm?: boolean }) =>
       new Promise<Staff | null>((resolve) => {
-        if (roleCan(role, perm) && !opts?.confirm) return resolve(props.staff);
+        if (roleCan(role, perm) && !opts?.confirm) return resolve(staff);
         setReq({ perm, title, confirm: !!opts?.confirm, resolve });
       }),
-    [role, props.staff],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [role, staff.id],
   );
 
-  const value: Session = { staff: props.staff, role, can, authorize, toast, logout: props.onLogout };
+  const logout = useCallback(() => {
+    cloud('logout', { token }).catch(() => {});
+    audit(staff.id, '退出', staff.name);
+    onLogout();
+  }, [token, staff.id, staff.name, onLogout]);
+
+  const value: Session = { staff, role, roles, can, authorize, api, refresh, toast, logout };
 
   return (
     <Ctx.Provider value={value}>
@@ -68,6 +108,7 @@ export function SessionProvider(props: { staff: Staff; onLogout: () => void; chi
       {req && (
         <AuthDialog
           req={req}
+          api={api}
           onDone={(s) => {
             req.resolve(s);
             setReq(null);
@@ -83,19 +124,23 @@ export function SessionProvider(props: { staff: Staff; onLogout: () => void; chi
   );
 }
 
-function AuthDialog(props: { req: AuthRequest; onDone: (s: Staff | null) => void }) {
+function AuthDialog(props: { req: AuthRequest; api: Session['api']; onDone: (s: Staff | null) => void }) {
   const perm = PERMS.find((p) => p.key === props.req.perm);
   return (
     <Modal title={props.req.title} onClose={() => props.onDone(null)} width={420}>
       <p className="muted">
-        {perm?.managerOnly ? '只有门店项目经理可以授权，' : `需要具有「${perm?.label}」权限的人员授权，`}请输入授权人的工号和 PIN。
+        {perm?.managerOnly ? '只有项目经理或综合管理可以授权，' : `需要具有「${perm?.label}」权限的人员授权，`}请输入授权人的工号和 PIN。
       </p>
       <CredentialForm
         onSubmit={async (no, pin) => {
-          const r = await verifyCredentials(no, pin, (_s, role) => roleCan(role, props.req.perm), props.req.title);
-          if ('error' in r) return r.error.startsWith('工号或 PIN') ? r.error.replace('工号或 PIN 不正确', '工号或 PIN 不正确，或此人无权授权') : r.error;
-          props.onDone(r.staff);
-          return null;
+          try {
+            const r = await props.api<{ staff: CloudStaff }>('verify', { employeeNo: no, pin, perm: props.req.perm, purpose: props.req.title });
+            await cacheAccounts([r.staff]);
+            props.onDone(toLocalStaff(r.staff));
+            return null;
+          } catch (e) {
+            return (e as Error).message;
+          }
         }}
       />
     </Modal>

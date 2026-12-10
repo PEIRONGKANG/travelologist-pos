@@ -211,7 +211,7 @@ export function PosPage() {
           amount={totals.gross - totals.punchCovered}
           onClose={() => setComping(false)}
           onConfirm={async (reason, compNote) => {
-            const who = await authorize('order.comp', '整单免单 · 项目经理授权', { confirm: true });
+            const who = await authorize('order.comp', '整单免单 · 经理授权', { confirm: true });
             if (!who) return;
             await finish([], { reason, note: compNote, authorizerId: who.id });
           }}
@@ -354,9 +354,9 @@ function CompDialog(props: { amount: number; onClose: () => void; onConfirm: (re
   return (
     <Modal title="整单免单" onClose={props.onClose} width={460}
       footer={<button className="warn big" disabled={!reason || (needNote && !note.trim())}
-        onClick={() => props.onConfirm(reason, note.trim())}>项目经理授权并免单</button>}>
+        onClick={() => props.onConfirm(reason, note.trim())}>经理授权并免单</button>}>
       <div className="pay-due warn"><span>免单金额</span><b>{yuan(props.amount)}</b></div>
-      <p className="muted">免单只能由门店项目经理授权，金额与原料成本照常计入报表，并写入操作日志。</p>
+      <p className="muted">免单只能由项目经理或综合管理授权，金额与原料成本照常计入报表，并写入操作日志。</p>
       <Field label="免单原因" group>
         <div className="chips">
           {COMP_REASONS.map((r) => (

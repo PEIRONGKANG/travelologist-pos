@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { audit, db, EMPLOYEE_NO_RE, MANAGER_ROLE_ID, needsSetup, normalizeNo, seedIfEmpty } from './db';
-import { hashPin } from './auth';
-import { verifyCredentials } from './logic/login';
+import { audit, db, seedIfEmpty } from './db';
+import { cloud, deviceName, getCloudUrl, normalizeCloudUrl, setCloudUrl, type LoginResult } from './cloud';
 import { CredentialForm } from './ui/credentials';
-import { uid } from './util';
 import { PrintHost } from './ui/receipt';
-import type { Perm, Role, Staff } from './types';
-import { SessionProvider, useSession } from './session';
+import type { Perm, Role } from './types';
+import { cacheAccounts, SessionProvider, useSession } from './session';
 import { PosPage } from './pages/Pos';
 import { OrdersPage } from './pages/Orders';
 import { MembersPage } from './pages/Members';
@@ -15,7 +13,7 @@ import { MenuPage } from './pages/Menu';
 import { InventoryPage } from './pages/Inventory';
 import { ReportsPage } from './pages/Reports';
 import { StaffPage } from './pages/Staff';
-import { SettingsPage } from './pages/Settings';
+import { PinDialog, SettingsPage } from './pages/Settings';
 import { AuditPage } from './pages/Audit';
 
 type PageKey = 'pos' | 'orders' | 'members' | 'menu' | 'inventory' | 'reports' | 'staff' | 'audit' | 'settings';
@@ -34,17 +32,20 @@ const NAV: { key: PageKey; label: string; perm?: Perm; icon: string }[] = [
 
 export function App() {
   const [ready, setReady] = useState(false);
-  const [staff, setStaff] = useState<Staff | null>(null);
-  const setup = useLiveQuery(() => (ready ? needsSetup() : undefined), [ready]);
+  const [hasUrl, setHasUrl] = useState(() => !!getCloudUrl());
+  const [login, setLogin] = useState<LoginResult | null>(null);
   useEffect(() => {
     seedIfEmpty().then(() => setReady(true));
     navigator.storage?.persist?.().catch(() => {});
   }, []);
-  if (!ready || setup === undefined) return <div className="boot">Travelologist</div>;
-  if (setup) return <Setup />;
-  if (!staff) return <Login onLogin={setStaff} />;
+  if (!ready) return <div className="boot">Travelologist</div>;
+  if (!hasUrl) return <CloudSetup onDone={() => setHasUrl(true)} />;
+  if (!login) return <Login onLogin={setLogin} />;
+  if (login.staff.mustChangePin) {
+    return <ForceChangePin login={login} onDone={() => setLogin({ ...login, staff: { ...login.staff, mustChangePin: false } })} onCancel={() => setLogin(null)} />;
+  }
   return (
-    <SessionProvider staff={staff} onLogout={() => setStaff(null)}>
+    <SessionProvider login={login} onLogout={() => setLogin(null)}>
       <Shell />
       <PrintHost />
     </SessionProvider>
@@ -62,61 +63,60 @@ function Brand() {
   );
 }
 
-/** First launch: the 项目经理 sets their own name, 工号 and PIN. Also upgrades installs from before 工号 existed. */
-function Setup() {
-  const [name, setName] = useState('');
-  const [no, setNo] = useState('1001');
-  const [pin, setPin] = useState('');
-  const [pin2, setPin2] = useState('');
+/** First launch: connect to the store's CloudBase function, which checks every login. */
+function CloudSetup(props: { onDone: () => void }) {
+  const [url, setUrl] = useState('');
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const n = normalizeNo(no);
-    if (!name.trim()) return setErr('请填写姓名');
-    if (!EMPLOYEE_NO_RE.test(n)) return setErr('工号为 2–10 位字母或数字');
-    if (!/^\d{4,8}$/.test(pin)) return setErr('PIN 须为 4–8 位数字');
-    if (pin !== pin2) return setErr('两次输入的 PIN 不一致');
-    if (/^(\d)\1+$/.test(pin) || '0123456789'.includes(pin)) return setErr('PIN 太简单，请不要用重复或连续的数字');
-    const taken = await db.staff.where('employeeNo').equals(n).first();
-    // An install from before 工号 existed already has a 项目经理 record: give it the 工号 instead of adding a second one.
-    const legacy = await db.staff.filter((s) => s.roleId === MANAGER_ROLE_ID && !s.employeeNo).first();
-    if (taken && taken.id !== legacy?.id) return setErr('该工号已被使用');
-    const me: Staff = {
-      ...(legacy ?? { id: uid(), createdAt: Date.now() }),
-      name: name.trim(), employeeNo: n, roleId: MANAGER_ROLE_ID, pinHash: await hashPin(pin), active: true,
-    };
-    await db.staff.put(me);
-    await audit(me.id, '初始化项目经理', `${me.name}（工号 ${n}）`);
+    setErr('');
+    let u: string;
+    try { u = normalizeCloudUrl(url); } catch (x) { return setErr((x as Error).message); }
+    setBusy(true);
+    try {
+      const r = await cloud<{ ok: boolean; version: string }>('ping', {}, u);
+      if (!r.ok) throw new Error('云端没有正确响应');
+      setCloudUrl(u);
+      props.onDone();
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="login">
       <Brand />
       <form className="login-card" onSubmit={save}>
-        <h2>首次使用：设置项目经理账号</h2>
-        <p className="muted">项目经理是门店最高权限，负责给其他员工分配工号、授权免单和折扣。请牢记工号和 PIN。</p>
-        <label className="field"><span>姓名</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="field"><span>工号（2–10 位字母或数字）</span>
-          <input value={no} onChange={(e) => setNo(e.target.value.replace(/\s/g, '').toUpperCase())} /></label>
-        <div className="two">
-          <label className="field"><span>PIN（4–8 位数字）</span>
-            <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} /></label>
-          <label className="field"><span>再次输入 PIN</span>
-            <input type="password" inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} /></label>
-        </div>
+        <h2>连接云端</h2>
+        <p className="muted">员工登录由腾讯云开发（CloudBase）验证。请填写云函数 pos-api 的 HTTP 访问地址，只需设置一次。</p>
+        <label className="field"><span>云端地址</span>
+          <input autoFocus spellCheck={false} placeholder="https://你的环境ID.service.tcloudbase.com/pos-api" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
         {err && <p className="err">{err}</p>}
-        <button className="primary big" type="submit">完成设置</button>
+        <button className="primary big" type="submit" disabled={busy || !url.trim()}>{busy ? '正在连接…' : '连接并保存'}</button>
       </form>
     </div>
   );
 }
 
-function Login(props: { onLogin: (s: Staff) => void }) {
-  const roles = useLiveQuery(async () => {
-    const all = await db.roles.toArray();
-    // 项目经理 first, then roles with more permissions (店长, 收银员, 吧台).
-    return all.sort((a, b) => Number(!!b.isManager) - Number(!!a.isManager) || b.perms.length - a.perms.length);
-  }, []);
+function Login(props: { onLogin: (r: LoginResult) => void }) {
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  const [loadErr, setLoadErr] = useState('');
   const [role, setRole] = useState<Role | null>(null);
+
+  const load = async () => {
+    setLoadErr('');
+    try {
+      const r = await cloud<{ roles: Role[] }>('roles');
+      setRoles(r.roles);
+      await db.roles.bulkPut(r.roles);
+    } catch (e) {
+      setLoadErr((e as Error).message);
+    }
+  };
+  useEffect(() => { load(); }, []);
 
   return (
     <div className="login">
@@ -125,15 +125,24 @@ function Login(props: { onLogin: (s: Staff) => void }) {
         {!role ? (
           <>
             <h2>请选择身份</h2>
-            <div className="staff-grid">
-              {(roles ?? []).map((r) => (
-                <button key={r.id} onClick={() => setRole(r)}>
-                  <span className="avatar">{r.name.slice(0, 1)}</span>
-                  {r.name}
-                </button>
-              ))}
-            </div>
-            <p className="small muted">工号由项目经理统一分配。忘记 PIN 请联系项目经理重置。</p>
+            {loadErr ? (
+              <div className="hint-box">
+                <p>{loadErr}</p>
+                <button className="ghost sm" onClick={load}>重试</button>
+              </div>
+            ) : !roles ? (
+              <p className="muted">正在连接云端…</p>
+            ) : (
+              <div className="staff-grid">
+                {roles.map((r) => (
+                  <button key={r.id} onClick={() => setRole(r)}>
+                    <span className={'avatar ' + (r.tier ?? '')}>{r.name.slice(0, 1)}</span>
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="small muted">工号由综合管理统一分配。忘记 PIN 请联系综合管理重置。</p>
           </>
         ) : (
           <>
@@ -142,16 +151,64 @@ function Login(props: { onLogin: (s: Staff) => void }) {
             <CredentialForm
               key={role.id}
               onSubmit={async (no, pin) => {
-                const r = await verifyCredentials(no, pin, (s) => s.roleId === role.id, `${role.name}登录`);
-                if ('error' in r) return r.error;
-                await audit(r.staff.id, '登录', `${r.staff.name}（${role.name}，工号 ${r.staff.employeeNo}）`);
-                props.onLogin(r.staff);
-                return null;
+                try {
+                  const r = await cloud<LoginResult>('login', { roleId: role.id, employeeNo: no, pin, device: deviceName() });
+                  await cacheAccounts([r.staff], r.roles);
+                  await audit(r.staff.id, '登录', `${r.staff.name}（${r.role.name}，工号 ${r.staff.employeeNo}）`);
+                  props.onLogin(r);
+                  return null;
+                } catch (e) {
+                  return (e as Error).message;
+                }
               }}
             />
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** An initial PIN (0000 for 0001, or one set by 综合管理) must be replaced before using the system. */
+function ForceChangePin(props: { login: LoginResult; onDone: () => void; onCancel: () => void }) {
+  const [old, setOld] = useState('');
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4,8}$/.test(pin)) return setErr('新 PIN 须为 4–8 位数字');
+    if (pin !== pin2) return setErr('两次输入不一致');
+    setBusy(true);
+    try {
+      // The PIN just used to log in is the old one; the cloud checks it again.
+      await cloud('changePin', { token: props.login.token, oldPin: old, newPin: pin });
+      props.onDone();
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const f = (v: string, set: (s: string) => void, auto?: boolean) => (
+    <input type="password" inputMode="numeric" autoFocus={auto} value={v} onChange={(e) => set(e.target.value.replace(/\D/g, ''))} />
+  );
+  return (
+    <div className="login">
+      <Brand />
+      <form className="login-card" onSubmit={save}>
+        <h2>{props.login.staff.name}，请先修改初始 PIN</h2>
+        <p className="muted">工号 {props.login.staff.employeeNo} 还在使用初始 PIN。修改后才能进入系统。新 PIN 为 4–8 位数字，不要用重复或连续的数字。</p>
+        <label className="field"><span>初始 PIN</span>{f(old, setOld, true)}</label>
+        <div className="two">
+          <label className="field"><span>新 PIN</span>{f(pin, setPin)}</label>
+          <label className="field"><span>再次输入新 PIN</span>{f(pin2, setPin2)}</label>
+        </div>
+        {err && <p className="err">{err}</p>}
+        <button className="primary big" type="submit" disabled={busy}>修改并进入</button>
+        <button className="link" type="button" onClick={props.onCancel}>返回登录</button>
+      </form>
     </div>
   );
 }
@@ -171,6 +228,7 @@ function Shell() {
   const { staff, role, can, logout } = useSession();
   const nav = NAV.filter((n) => !n.perm || can(n.perm));
   const [page, setPage] = useState<PageKey>('pos');
+  const [pinOpen, setPinOpen] = useState(false);
   if (!role) return <div className="boot">Travelologist</div>;
   const current = nav.some((n) => n.key === page) ? page : nav[0]?.key;
 
@@ -188,7 +246,10 @@ function Shell() {
         </nav>
         <div className="side-user">
           <div><b>{staff.name}</b><small>{role?.name}</small><small>工号 {staff.employeeNo}</small></div>
-          <button onClick={() => { audit(staff.id, '退出', staff.name); logout(); }}>退出</button>
+          <div className="side-actions">
+            <button onClick={() => setPinOpen(true)}>改 PIN</button>
+            <button onClick={logout}>退出</button>
+          </div>
         </div>
       </aside>
       <main className="main">
@@ -201,8 +262,9 @@ function Shell() {
         {current === 'staff' && <StaffPage />}
         {current === 'audit' && <AuditPage />}
         {current === 'settings' && <SettingsPage />}
-        {!current && <div className="empty">当前角色没有可用的功能，请联系项目经理分配权限。</div>}
+        {!current && <div className="empty">当前身份没有可用的功能，请联系综合管理分配权限。</div>}
       </main>
+      {pinOpen && <PinDialog onClose={() => setPinOpen(false)} />}
     </div>
   );
 }

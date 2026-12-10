@@ -67,7 +67,6 @@ export const PERMS: { key: Perm; label: string; managerOnly?: boolean }[] = [
   { key: 'audit.view', label: '查看操作日志' },
 ];
 
-export const MANAGER_ROLE_ID = 'role-manager';
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const s = await db.settings.get(key);
@@ -90,21 +89,15 @@ export async function nextNo(prefix: 'order' | 'refund', day: string): Promise<s
 }
 
 /** First launch: roles, the 项目经理 account, discount tiers and a sample menu to edit. */
+/** First launch: discount tiers and a sample menu to edit. Staff and roles come from the cloud. */
 export async function seedIfEmpty() {
-  if ((await db.roles.count()) > 0) return;
+  if (await getSetting('seeded', false)) return;
+  // Installs from before this flag already have data.
+  if ((await db.categories.count()) > 0 || (await db.orders.count()) > 0) {
+    await setSetting('seeded', true);
+    return;
+  }
   const now = Date.now();
-  const allPerms = PERMS.map((p) => p.key);
-  await db.roles.bulkAdd([
-    { id: MANAGER_ROLE_ID, name: '项目经理', perms: allPerms, isManager: true },
-    {
-      id: 'role-lead', name: '店长',
-      perms: ['pos.sell', 'order.view', 'order.refund', 'member.manage', 'card.sell', 'card.refund',
-        'menu.manage', 'inventory.manage', 'cost.view', 'report.view', 'audit.view'],
-    },
-    { id: 'role-cashier', name: '收银员', perms: ['pos.sell', 'order.view', 'member.manage', 'card.sell'] },
-    { id: 'role-bar', name: '吧台', perms: ['order.view'] },
-  ]);
-  // No staff yet: the first screen asks for the 项目经理's own 工号 and PIN.
 
   await db.discountTiers.bulkAdd([
     { id: 'tier-90', name: '9折卡', rate: 90, price: 0, validDays: 365, active: true, createdBy: '', createdAt: now },
@@ -184,23 +177,12 @@ export async function seedIfEmpty() {
 
   await setSetting('storeName', 'Travelologist');
   await setSetting('sampleData', true);
+  await setSetting('seeded', true);
 }
 
 export async function audit(staffId: string, action: string, detail: string, authorizerId?: string) {
   await db.audit.add({ id: uid(), at: Date.now(), staffId, action, detail, authorizerId });
 }
 
-/** True until an active 项目经理 has a 工号 (first launch, or an install from before 工号 existed). */
-export async function needsSetup() {
-  const n = await db.staff.filter((s) => s.active && s.roleId === MANAGER_ROLE_ID && !!s.employeeNo).count();
-  return n === 0;
-}
-
 export const normalizeNo = (no: string) => no.trim().toUpperCase();
 export const EMPLOYEE_NO_RE = /^[A-Z0-9]{2,10}$/;
-
-/** Next free numeric 工号, e.g. 1001, 1002 … */
-export async function suggestEmployeeNo() {
-  const nos = (await db.staff.toArray()).map((s) => Number(s.employeeNo)).filter((n) => Number.isInteger(n));
-  return String(Math.max(1000, ...nos) + 1);
-}

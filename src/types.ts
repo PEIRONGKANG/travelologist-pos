@@ -17,11 +17,16 @@ export type Perm =
   | 'settings.manage'
   | 'audit.view';
 
+/** admin = 综合管理 (everything), manager = 项目经理 tier, staff = everyone else. Set by the cloud. */
+export type Tier = 'admin' | 'manager' | 'staff';
+
 export interface Role {
   id: string;
   name: string;
   perms: Perm[];
-  /** The store's 项目经理 role: holds every permission and cannot be edited or removed. */
+  tier?: Tier;
+  sort?: number;
+  /** Before 0.3 (local login): the 项目经理 role held everything. */
   isManager?: boolean;
 }
 

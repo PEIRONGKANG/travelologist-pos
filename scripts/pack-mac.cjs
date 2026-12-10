@@ -5,6 +5,7 @@ const { packager } = require('@electron/packager');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { IGNORE, trimLocales } = require('./pack-common.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'release');
@@ -32,9 +33,13 @@ const rcodesign = which('rcodesign') || (fs.existsSync(path.join(process.env.HOM
       appVersion: VERSION,
       prune: true,
       asar: true,
-      ignore: [/^\/node_modules/, /^\/src/, /^\/release/, /^\/scripts/, /^\/build/, /^\/index\.html$/, /^\/vite\.config/, /^\/tsconfig/, /^\/README/],
+      ignore: IGNORE,
     });
     const app = path.join(dir, `${NAME}.app`);
+    // Chromium UI languages live in the Electron framework as *.lproj; trimmed before signing.
+    const res = path.join(app, 'Contents/Frameworks/Electron Framework.framework/Versions/A/Resources');
+    const removed = trimLocales(res, (f) => (f.endsWith('.lproj') ? f.slice(0, -6) : null));
+    console.log(`${arch}: kept zh_CN / zh_TW / en, removed ${removed} other Chromium locales`);
 
     if (process.platform === 'darwin') {
       execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });

@@ -1,0 +1,10 @@
+{
+  "name": "pos-api",
+  "version": "1.0.0",
+  "description": "Travelologist POS 云端账号与登录",
+  "main": "index.js",
+  "private": true,
+  "dependencies": {
+    "@cloudbase/node-sdk": "^2.9.1"
+  }
+}

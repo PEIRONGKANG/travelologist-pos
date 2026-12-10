@@ -318,7 +318,7 @@ function TierList() {
   const [edit, setEdit] = useState<DiscountTier | null>(null);
   const [authBy, setAuthBy] = useState('');
   const open = async (t?: DiscountTier) => {
-    const who = await authorize('discount.manage', t ? '修改折扣档位 · 项目经理授权' : '新增折扣档位 · 项目经理授权');
+    const who = await authorize('discount.manage', t ? '修改折扣档位 · 经理授权' : '新增折扣档位 · 经理授权');
     if (!who) return;
     setAuthBy(who.id);
     setEdit(t ?? { id: uid(), name: '', rate: 85, price: 0, validDays: 365, active: true, createdBy: who.id, createdAt: Date.now() });
@@ -334,7 +334,7 @@ function TierList() {
   return (
     <div className="panel">
       <div className="toolbar">
-        <p className="muted">新增或修改折扣档位需要门店项目经理授权。已办出的卡不受修改影响。</p>
+        <p className="muted">新增或修改折扣档位需要项目经理或综合管理授权。已办出的卡不受修改影响。</p>
         <button className="primary" onClick={() => open()}>+ 新增档位</button>
       </div>
       <table className="tbl">

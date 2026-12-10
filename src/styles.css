@@ -350,3 +350,5 @@ input[type=date] { width: auto; }
 form.login-card { margin: 0; }
 .side-user button { white-space: nowrap; flex: none; }
 .login-card .cred { align-self: flex-start; }
+.side-actions { display: flex; flex-direction: column; align-items: flex-end; }
+.avatar.admin { background: #d9b98c; color: var(--rail); }

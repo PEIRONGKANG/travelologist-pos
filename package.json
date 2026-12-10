@@ -1,6 +1,6 @@
 {
   "name": "travelologist-pos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Travelologist 门店点单收银结算系统",
   "main": "electron/main.cjs",
   "scripts": {
@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "electron": "npm run build && electron .",
     "pack:mac": "npm run build && node scripts/pack-mac.cjs",
-    "pack:win": "npm run build && electron-packager . \"Travelologist POS\" --platform=win32 --arch=x64 --out=release --overwrite --ignore=^/src --ignore=^/release --ignore=^/scripts"
+    "pack:win": "npm run build && node scripts/pack-win.cjs",
+    "test:cloud": "node --test cloud/test/core.test.cjs",
+    "cloud:dev": "node cloud/dev-server.cjs"
   },
   "dependencies": {},
   "devDependencies": {
