@@ -339,3 +339,14 @@ input[type=date] { width: auto; }
   .methods { grid-template-columns: repeat(2, 1fr); }
 }
 .modal:focus { outline: none; }
+
+/* 工号 + PIN form */
+.cred { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 340px; align-self: center; }
+.cred .field { margin-bottom: 4px; }
+.cred .big-input { text-align: center; letter-spacing: .12em; font-weight: 600; }
+.field-label { font-size: 13px; color: var(--muted); font-weight: 500; }
+.modal .cred { margin: 4px auto 0; }
+.link.back { align-self: flex-start; padding-left: 0; }
+form.login-card { margin: 0; }
+.side-user button { white-space: nowrap; flex: none; }
+.login-card .cred { align-self: flex-start; }

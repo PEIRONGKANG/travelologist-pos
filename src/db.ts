@@ -4,7 +4,6 @@ import type {
   Purchase, Refund, Role, Setting, Staff,
 } from './types';
 import { uid } from './util';
-import { hashPin } from './auth';
 
 class PosDB extends Dexie {
   settings!: Table<Setting, string>;
@@ -38,6 +37,8 @@ class PosDB extends Dexie {
       refunds: 'id, day, createdAt, orderId, cardId',
       audit: 'id, at',
     });
+    // v2: staff log in with 工号 + PIN.
+    this.version(2).stores({ staff: 'id, &employeeNo' });
   }
 }
 
@@ -103,15 +104,12 @@ export async function seedIfEmpty() {
     { id: 'role-cashier', name: '收银员', perms: ['pos.sell', 'order.view', 'member.manage', 'card.sell'] },
     { id: 'role-bar', name: '吧台', perms: ['order.view'] },
   ]);
-  await db.staff.add({
-    id: 'staff-manager', name: '项目经理', roleId: MANAGER_ROLE_ID,
-    pinHash: await hashPin('0000'), active: true, createdAt: now,
-  });
+  // No staff yet: the first screen asks for the 项目经理's own 工号 and PIN.
 
   await db.discountTiers.bulkAdd([
-    { id: 'tier-90', name: '9折卡', rate: 90, price: 0, validDays: 365, active: true, createdBy: 'staff-manager', createdAt: now },
-    { id: 'tier-80', name: '8折卡', rate: 80, price: 0, validDays: 365, active: true, createdBy: 'staff-manager', createdAt: now },
-    { id: 'tier-70', name: '7折卡', rate: 70, price: 0, validDays: 365, active: true, createdBy: 'staff-manager', createdAt: now },
+    { id: 'tier-90', name: '9折卡', rate: 90, price: 0, validDays: 365, active: true, createdBy: '', createdAt: now },
+    { id: 'tier-80', name: '8折卡', rate: 80, price: 0, validDays: 365, active: true, createdBy: '', createdAt: now },
+    { id: 'tier-70', name: '7折卡', rate: 70, price: 0, validDays: 365, active: true, createdBy: '', createdAt: now },
   ]);
 
   // Sample menu: every price, cost and recipe below is a placeholder to replace with the store's own.
@@ -190,4 +188,19 @@ export async function seedIfEmpty() {
 
 export async function audit(staffId: string, action: string, detail: string, authorizerId?: string) {
   await db.audit.add({ id: uid(), at: Date.now(), staffId, action, detail, authorizerId });
+}
+
+/** True until an active 项目经理 has a 工号 (first launch, or an install from before 工号 existed). */
+export async function needsSetup() {
+  const n = await db.staff.filter((s) => s.active && s.roleId === MANAGER_ROLE_ID && !!s.employeeNo).count();
+  return n === 0;
+}
+
+export const normalizeNo = (no: string) => no.trim().toUpperCase();
+export const EMPLOYEE_NO_RE = /^[A-Z0-9]{2,10}$/;
+
+/** Next free numeric 工号, e.g. 1001, 1002 … */
+export async function suggestEmployeeNo() {
+  const nos = (await db.staff.toArray()).map((s) => Number(s.employeeNo)).filter((n) => Number.isInteger(n));
+  return String(Math.max(1000, ...nos) + 1);
 }

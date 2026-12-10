@@ -59,7 +59,7 @@ export function SettingsPage() {
       </section>
       <section className="panel narrow">
         <h3>我的 PIN</h3>
-        <p className="muted">首次使用请修改项目经理的初始 PIN 0000。</p>
+        <p className="muted">PIN 为 4–8 位数字，不要用重复或连续的数字。忘记 PIN 时由项目经理在「员工权限」中重置。</p>
         <button className="ghost" onClick={() => setPinOpen(true)}>修改我的 PIN</button>
       </section>
       <section className="panel narrow">
@@ -73,7 +73,7 @@ export function SettingsPage() {
       </section>
       <section className="panel narrow">
         <h3>关于</h3>
-        <p className="small muted">Travelologist POS 0.1.0 · 单店本地版</p>
+        <p className="small muted">Travelologist POS 0.2.0 · 单店本地版</p>
       </section>
       {pinOpen && <PinDialog onClose={() => setPinOpen(false)} />}
       {restore && (
@@ -96,7 +96,7 @@ function PinDialog(props: { onClose: () => void }) {
     if (!me || !(await checkPin(me, old))) return toast('原 PIN 不正确', 'err');
     if (!/^\d{4,8}$/.test(pin)) return toast('新 PIN 须为 4–8 位数字', 'err');
     if (pin !== pin2) return toast('两次输入不一致', 'err');
-    if (pin === '0000') return toast('请不要使用 0000', 'err');
+    if (/^(\d)\1+$/.test(pin) || '0123456789'.includes(pin)) return toast('PIN 太简单，请不要用重复或连续的数字', 'err');
     await db.staff.put({ ...me, pinHash: await hashPin(pin) });
     await audit(staff.id, '修改 PIN', staff.name);
     toast('PIN 已修改');

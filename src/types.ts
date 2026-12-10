@@ -27,6 +27,8 @@ export interface Role {
 
 export interface Staff {
   id: string;
+  /** 工号: assigned by the 项目经理, used with the PIN to log in. Unique. */
+  employeeNo?: string;
   name: string;
   roleId: string;
   pinHash: string;

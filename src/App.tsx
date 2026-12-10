@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { audit, db, seedIfEmpty } from './db';
-import { checkPin } from './auth';
+import { audit, db, EMPLOYEE_NO_RE, MANAGER_ROLE_ID, needsSetup, normalizeNo, seedIfEmpty } from './db';
+import { hashPin } from './auth';
+import { verifyCredentials } from './logic/login';
+import { CredentialForm } from './ui/credentials';
+import { uid } from './util';
 import { PrintHost } from './ui/receipt';
-import type { Perm, Staff } from './types';
+import type { Perm, Role, Staff } from './types';
 import { SessionProvider, useSession } from './session';
-import { PinPad } from './ui/kit';
 import { PosPage } from './pages/Pos';
 import { OrdersPage } from './pages/Orders';
 import { MembersPage } from './pages/Members';
@@ -33,11 +35,13 @@ const NAV: { key: PageKey; label: string; perm?: Perm; icon: string }[] = [
 export function App() {
   const [ready, setReady] = useState(false);
   const [staff, setStaff] = useState<Staff | null>(null);
+  const setup = useLiveQuery(() => (ready ? needsSetup() : undefined), [ready]);
   useEffect(() => {
     seedIfEmpty().then(() => setReady(true));
     navigator.storage?.persist?.().catch(() => {});
   }, []);
-  if (!ready) return <div className="boot">Travelologist</div>;
+  if (!ready || setup === undefined) return <div className="boot">Travelologist</div>;
+  if (setup) return <Setup />;
   if (!staff) return <Login onLogin={setStaff} />;
   return (
     <SessionProvider staff={staff} onLogout={() => setStaff(null)}>
@@ -47,56 +51,104 @@ export function App() {
   );
 }
 
-function Login(props: { onLogin: (s: Staff) => void }) {
-  const staff = useLiveQuery(() => db.staff.filter((s) => s.active).toArray(), []);
+function Brand() {
   const storeName = useLiveQuery(async () => ((await db.settings.get('storeName'))?.value as string) ?? 'Travelologist');
-  const [sel, setSel] = useState<Staff | null>(null);
-  const [pinState, setPin] = useState('');
-  const [err, setErr] = useState('');
-  const isDefault = useLiveQuery(async () => {
-    const m = await db.staff.get('staff-manager');
-    return !!m && (await checkPin(m, '0000'));
-  });
+  return (
+    <div className="login-brand">
+      <Logo />
+      <h1>{storeName}</h1>
+      <p>点单 · 收银 · 会员 · 结算</p>
+    </div>
+  );
+}
 
-  const submit = async (value?: string) => {
-    const pin = value ?? pinState;
-    if (!sel) return;
-    if (await checkPin(sel, pin)) {
-      await audit(sel.id, '登录', sel.name);
-      props.onLogin(sel);
-    } else {
-      setErr('PIN 不正确');
-      setPin('');
-    }
+/** First launch: the 项目经理 sets their own name, 工号 and PIN. Also upgrades installs from before 工号 existed. */
+function Setup() {
+  const [name, setName] = useState('');
+  const [no, setNo] = useState('1001');
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [err, setErr] = useState('');
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = normalizeNo(no);
+    if (!name.trim()) return setErr('请填写姓名');
+    if (!EMPLOYEE_NO_RE.test(n)) return setErr('工号为 2–10 位字母或数字');
+    if (!/^\d{4,8}$/.test(pin)) return setErr('PIN 须为 4–8 位数字');
+    if (pin !== pin2) return setErr('两次输入的 PIN 不一致');
+    if (/^(\d)\1+$/.test(pin) || '0123456789'.includes(pin)) return setErr('PIN 太简单，请不要用重复或连续的数字');
+    const taken = await db.staff.where('employeeNo').equals(n).first();
+    // An install from before 工号 existed already has a 项目经理 record: give it the 工号 instead of adding a second one.
+    const legacy = await db.staff.filter((s) => s.roleId === MANAGER_ROLE_ID && !s.employeeNo).first();
+    if (taken && taken.id !== legacy?.id) return setErr('该工号已被使用');
+    const me: Staff = {
+      ...(legacy ?? { id: uid(), createdAt: Date.now() }),
+      name: name.trim(), employeeNo: n, roleId: MANAGER_ROLE_ID, pinHash: await hashPin(pin), active: true,
+    };
+    await db.staff.put(me);
+    await audit(me.id, '初始化项目经理', `${me.name}（工号 ${n}）`);
   };
+  return (
+    <div className="login">
+      <Brand />
+      <form className="login-card" onSubmit={save}>
+        <h2>首次使用：设置项目经理账号</h2>
+        <p className="muted">项目经理是门店最高权限，负责给其他员工分配工号、授权免单和折扣。请牢记工号和 PIN。</p>
+        <label className="field"><span>姓名</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>工号（2–10 位字母或数字）</span>
+          <input value={no} onChange={(e) => setNo(e.target.value.replace(/\s/g, '').toUpperCase())} /></label>
+        <div className="two">
+          <label className="field"><span>PIN（4–8 位数字）</span>
+            <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} /></label>
+          <label className="field"><span>再次输入 PIN</span>
+            <input type="password" inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} /></label>
+        </div>
+        {err && <p className="err">{err}</p>}
+        <button className="primary big" type="submit">完成设置</button>
+      </form>
+    </div>
+  );
+}
+
+function Login(props: { onLogin: (s: Staff) => void }) {
+  const roles = useLiveQuery(async () => {
+    const all = await db.roles.toArray();
+    // 项目经理 first, then roles with more permissions (店长, 收银员, 吧台).
+    return all.sort((a, b) => Number(!!b.isManager) - Number(!!a.isManager) || b.perms.length - a.perms.length);
+  }, []);
+  const [role, setRole] = useState<Role | null>(null);
 
   return (
     <div className="login">
-      <div className="login-brand">
-        <Logo />
-        <h1>{storeName}</h1>
-        <p>点单 · 收银 · 会员 · 结算</p>
-      </div>
+      <Brand />
       <div className="login-card">
-        {!sel ? (
+        {!role ? (
           <>
-            <h2>选择员工</h2>
+            <h2>请选择身份</h2>
             <div className="staff-grid">
-              {(staff ?? []).map((s) => (
-                <button key={s.id} onClick={() => { setSel(s); setPin(''); setErr(''); }}>
-                  <span className="avatar">{s.name.slice(0, 1)}</span>
-                  {s.name}
+              {(roles ?? []).map((r) => (
+                <button key={r.id} onClick={() => setRole(r)}>
+                  <span className="avatar">{r.name.slice(0, 1)}</span>
+                  {r.name}
                 </button>
               ))}
             </div>
-            {isDefault && <p className="hint-box">首次使用：项目经理初始 PIN 为 <b>0000</b>，登录后请在「设置」中修改。</p>}
+            <p className="small muted">工号由项目经理统一分配。忘记 PIN 请联系项目经理重置。</p>
           </>
         ) : (
           <>
-            <button className="link" onClick={() => setSel(null)}>← 换人</button>
-            <h2>{sel.name}，请输入 PIN</h2>
-            <PinPad value={pinState} onChange={(v) => { setPin(v); setErr(''); }} onEnter={submit} />
-            {err && <p className="err center">{err}</p>}
+            <button className="link back" onClick={() => setRole(null)}>← 重新选择身份</button>
+            <h2>{role.name}登录</h2>
+            <CredentialForm
+              key={role.id}
+              onSubmit={async (no, pin) => {
+                const r = await verifyCredentials(no, pin, (s) => s.roleId === role.id, `${role.name}登录`);
+                if ('error' in r) return r.error;
+                await audit(r.staff.id, '登录', `${r.staff.name}（${role.name}，工号 ${r.staff.employeeNo}）`);
+                props.onLogin(r.staff);
+                return null;
+              }}
+            />
           </>
         )}
       </div>
@@ -135,7 +187,7 @@ function Shell() {
           ))}
         </nav>
         <div className="side-user">
-          <div><b>{staff.name}</b><small>{role?.name}</small></div>
+          <div><b>{staff.name}</b><small>{role?.name}</small><small>工号 {staff.employeeNo}</small></div>
           <button onClick={() => { audit(staff.id, '退出', staff.name); logout(); }}>退出</button>
         </div>
       </aside>

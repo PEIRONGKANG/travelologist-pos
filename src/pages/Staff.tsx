@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { audit, db, MANAGER_ROLE_ID, PERMS } from '../db';
+import { audit, db, EMPLOYEE_NO_RE, MANAGER_ROLE_ID, normalizeNo, PERMS, suggestEmployeeNo } from '../db';
 import { hashPin } from '../auth';
 import type { Perm, Role, Staff } from '../types';
 import { useSession } from '../session';
@@ -27,14 +27,15 @@ function StaffList() {
   return (
     <div className="panel">
       <div className="toolbar">
-        <p className="muted">每位员工用自己的 PIN 登录，所有操作按人记录。离职员工请停用，不要删除，以保留历史记录。</p>
-        <button className="primary" onClick={() => setEdit({ isNew: true, s: { id: uid(), name: '', roleId: 'role-cashier', pinHash: '', active: true, createdAt: Date.now() } })}>+ 新增员工</button>
+        <p className="muted">工号由项目经理分配，员工登录时选择身份，再输入工号和 PIN。所有操作按人记录。离职员工请停用，不要删除，以保留历史记录。</p>
+        <button className="primary" onClick={async () => setEdit({ isNew: true, s: { id: uid(), employeeNo: await suggestEmployeeNo(), name: '', roleId: 'role-cashier', pinHash: '', active: true, createdAt: Date.now() } })}>+ 新增员工</button>
       </div>
       <table className="tbl">
-        <thead><tr><th>姓名</th><th>角色</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>工号</th><th>姓名</th><th>角色</th><th>状态</th><th></th></tr></thead>
         <tbody>
-          {staff.map((s) => (
+          {[...staff].sort((a, b) => (a.employeeNo ?? '').localeCompare(b.employeeNo ?? '', 'en', { numeric: true })).map((s) => (
             <tr key={s.id} className={s.active ? '' : 'dim'}>
+              <td>{s.employeeNo ?? <span className="tag red">未分配</span>}</td>
               <td><b>{s.name}</b></td>
               <td>{roles.find((r) => r.id === s.roleId)?.name}</td>
               <td>{s.active ? '在职' : '已停用'}</td>
@@ -55,6 +56,10 @@ function StaffDialog(props: { init: Staff; isNew: boolean; roles: Role[]; onClos
   const isSelf = s.id === me.id;
   const save = async () => {
     if (!s.name.trim()) return toast('请填写姓名', 'err');
+    const no = normalizeNo(s.employeeNo ?? '');
+    if (!EMPLOYEE_NO_RE.test(no)) return toast('工号为 2–10 位字母或数字', 'err');
+    const taken = await db.staff.where('employeeNo').equals(no).first();
+    if (taken && taken.id !== s.id) return toast(`工号 ${no} 已分配给 ${taken.name}`, 'err');
     if (props.isNew && !/^\d{4,8}$/.test(pin)) return toast('请设置 4–8 位数字 PIN', 'err');
     if (pin && !/^\d{4,8}$/.test(pin)) return toast('PIN 须为 4–8 位数字', 'err');
     if (isSelf && (!s.active || s.roleId !== props.init.roleId)) return toast('不能停用或降级自己的账号', 'err');
@@ -63,16 +68,20 @@ function StaffDialog(props: { init: Staff; isNew: boolean; roles: Role[]; onClos
       const others = await db.staff.filter((x) => x.id !== s.id && x.active && x.roleId === MANAGER_ROLE_ID).count();
       if (!others) return toast('至少需要保留一位在职的项目经理', 'err');
     }
-    const next = { ...s, name: s.name.trim(), pinHash: pin ? await hashPin(pin) : s.pinHash };
+    const next = { ...s, employeeNo: no, name: s.name.trim(), pinHash: pin ? await hashPin(pin) : s.pinHash };
     await db.staff.put(next);
     const role = props.roles.find((r) => r.id === s.roleId)?.name;
-    await audit(me.id, props.isNew ? '新增员工' : '修改员工', `${next.name}（${role}）${pin && !props.isNew ? '，重置 PIN' : ''}${!next.active ? '，停用' : ''}`);
+    const noChanged = !props.isNew && props.init.employeeNo !== no ? `，工号 ${props.init.employeeNo ?? '无'} → ${no}` : '';
+    await audit(me.id, props.isNew ? '新增员工' : '修改员工', `${next.name}（${role}，工号 ${no}）${noChanged}${pin && !props.isNew ? '，重置 PIN' : ''}${!next.active ? '，停用' : ''}`);
     toast('已保存');
     props.onClose();
   };
   return (
     <Modal title={props.isNew ? '新增员工' : `编辑 · ${props.init.name}`} onClose={props.onClose} width={420} footer={<button className="primary" onClick={save}>保存</button>}>
-      <Field label="姓名"><input autoFocus value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
+      <div className="two">
+        <Field label="工号" hint="2–10 位字母或数字，登录用"><input value={s.employeeNo ?? ''} onChange={(e) => setS({ ...s, employeeNo: e.target.value.replace(/\s/g, '').toUpperCase() })} /></Field>
+        <Field label="姓名"><input autoFocus value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
+      </div>
       <Field label="角色">
         <select value={s.roleId} onChange={(e) => setS({ ...s, roleId: e.target.value })}>
           {props.roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}

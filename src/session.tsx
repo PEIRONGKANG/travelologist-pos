@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
-import { checkPin, roleCan } from './auth';
+import { roleCan } from './auth';
+import { verifyCredentials } from './logic/login';
+import { CredentialForm } from './ui/credentials';
 import type { Perm, Role, Staff } from './types';
-import { Modal, PinPad } from './ui/kit';
+import { Modal } from './ui/kit';
 import { PERMS } from './db';
 
 interface AuthRequest {
@@ -66,7 +68,6 @@ export function SessionProvider(props: { staff: Staff; onLogout: () => void; chi
       {req && (
         <AuthDialog
           req={req}
-          me={props.staff}
           onDone={(s) => {
             req.resolve(s);
             setReq(null);
@@ -82,48 +83,21 @@ export function SessionProvider(props: { staff: Staff; onLogout: () => void; chi
   );
 }
 
-function AuthDialog(props: { req: AuthRequest; me: Staff; onDone: (s: Staff | null) => void }) {
-  const data = useLiveQuery(async () => {
-    const roles = await db.roles.toArray();
-    const staff = await db.staff.filter((s) => s.active).toArray();
-    return staff.filter((s) => roleCan(roles.find((r) => r.id === s.roleId), props.req.perm));
-  }, [props.req.perm]);
-  const [who, setWho] = useState<string>('');
-  const [pinState, setPin] = useState('');
-  const [err, setErr] = useState('');
-  const list = data ?? [];
-  const selected = list.find((s) => s.id === (who || (list.some((s) => s.id === props.me.id) ? props.me.id : list[0]?.id)));
-  const permLabel = PERMS.find((p) => p.key === props.req.perm)?.label;
-
-  const submit = async (value?: string) => {
-    const pin = value ?? pinState;
-    if (!selected) return;
-    if (await checkPin(selected, pin)) props.onDone(selected);
-    else {
-      setErr('PIN 不正确');
-      setPin('');
-    }
-  };
-
+function AuthDialog(props: { req: AuthRequest; onDone: (s: Staff | null) => void }) {
+  const perm = PERMS.find((p) => p.key === props.req.perm);
   return (
     <Modal title={props.req.title} onClose={() => props.onDone(null)} width={420}>
-      <p className="muted">需要具有「{permLabel}」权限的人员输入 PIN 授权。</p>
-      {list.length === 0 ? (
-        <p className="err">没有可授权的人员，请先在「员工与权限」中设置。</p>
-      ) : (
-        <>
-          <div className="chips">
-            {list.map((s) => (
-              <button key={s.id} className={'chip ' + (selected?.id === s.id ? 'on' : '')}
-                onClick={() => { setWho(s.id); setPin(''); setErr(''); }}>
-                {s.name}
-              </button>
-            ))}
-          </div>
-          <PinPad value={pinState} onChange={(v) => { setPin(v); setErr(''); }} onEnter={submit} />
-          {err && <p className="err center">{err}</p>}
-        </>
-      )}
+      <p className="muted">
+        {perm?.managerOnly ? '只有门店项目经理可以授权，' : `需要具有「${perm?.label}」权限的人员授权，`}请输入授权人的工号和 PIN。
+      </p>
+      <CredentialForm
+        onSubmit={async (no, pin) => {
+          const r = await verifyCredentials(no, pin, (_s, role) => roleCan(role, props.req.perm), props.req.title);
+          if ('error' in r) return r.error.startsWith('工号或 PIN') ? r.error.replace('工号或 PIN 不正确', '工号或 PIN 不正确，或此人无权授权') : r.error;
+          props.onDone(r.staff);
+          return null;
+        }}
+      />
     </Modal>
   );
 }
