@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>综合运营 · 梧桐下·旅享家</title>
+<meta name="description" content="梧桐下·旅享家饮品生产性实训基地的系统入口：实训系统、金流系统与账号管理。">
+<link href="/assets/fonts/fonts.css" rel="stylesheet">
+<style>
+/*
+VOICE    quiet, institutional, the same hand as the homepage
+IDEA     the base's front desk: one counter, three doors behind it
+PICTURE  the training space photo, cropped tall, beside the title
+COLOUR   the homepage's paper #f0eeed, ink, charcoal #443d3e, one red dot
+TYPE     Cormorant Garamond / EB Garamond + Noto Serif SC for titles, Montserrat for labels
+LAYOUT   title + photo, then three equal system panels; stacks on a phone
+*/
+:root{
+  --paper:#f0eeed;--ink:#0c0b0b;--char:#443d3e;--muted:#77716f;--line:#d5d1ce;--red:#c8402f;
+  --disp:"Cormorant Garamond";
+  --font:"EB Garamond","Noto Serif SC","Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
+  --sans:"Montserrat","PingFang SC","Hiragino Sans","Microsoft YaHei","Noto Sans SC","Malgun Gothic",sans-serif;
+}
+html[lang=ja]{--font:"EB Garamond","Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif}
+html[lang=ko]{--font:"EB Garamond","Noto Serif KR","Nanum Myeongjo","AppleMyungjo","Batang",serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:16px/1.75 var(--font);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,20px)}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:28px 0}
+.mark{font:italic 500 26px/1 var(--disp),serif;letter-spacing:.01em}
+.home{font:500 11px/1 var(--sans);letter-spacing:.14em;color:var(--muted)}
+.home:hover{color:var(--ink)}
+.langs{display:flex;gap:14px;flex-wrap:wrap;font:400 11px/1 var(--sans);letter-spacing:.08em;color:var(--muted)}
+.langs a[aria-current]{color:var(--ink);font-weight:600}
+.top-r{display:flex;align-items:center;gap:26px;flex-wrap:wrap;justify-content:flex-end}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0.9fr);gap:clamp(28px,5vw,72px);align-items:end;padding:clamp(12px,2.5vw,32px) 0 clamp(32px,4vw,56px)}
+.crumb{font:400 10.5px/1 var(--sans);letter-spacing:.12em;color:var(--muted);margin:0 0 26px}
+.crumb a:hover{color:var(--ink)}
+h1{font:400 clamp(40px,6vw,64px)/1.05 var(--font);margin:0;letter-spacing:.06em;text-wrap:balance}
+.en{font:300 11.5px/1 var(--sans);letter-spacing:.32em;color:var(--muted);margin:16px 0 0}
+.lead{max-width:30em;margin:30px 0 0;color:var(--char);font-size:17px}
+.lead::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin:0 12px 3px 0}
+.photo{position:relative;aspect-ratio:16/10.5;overflow:hidden;background:#dcd8d4}
+.photo::after{content:"";position:absolute;inset:auto 0 0 0;height:45%;background:linear-gradient(to top,rgba(12,11,11,.45),transparent)}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.85) contrast(1.02)}
+.photo figcaption{position:absolute;z-index:1;left:18px;bottom:16px;color:#fff;font:italic 400 18px/1.2 var(--disp),serif;text-shadow:0 1px 12px rgba(0,0,0,.35)}
+
+.systems{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--ink);margin-bottom:clamp(48px,8vw,110px)}
+.sys{display:flex;flex-direction:column;padding:34px 30px 30px;border-right:1px solid var(--line);min-height:360px;transition:background .25s}
+.sys:last-child{border-right:0}
+.sys:hover{background:#e8e5e3}
+.no{font:300 12px/1 var(--sans);letter-spacing:.2em;color:var(--muted)}
+.sys h2{font:500 clamp(26px,2.6vw,32px)/1.2 var(--font);letter-spacing:.08em;margin:22px 0 0}
+.sys .sys-en{font:400 10.5px/1 var(--sans);letter-spacing:.28em;color:var(--muted);margin:12px 0 0}
+.sys p{color:var(--char);margin:22px 0 0;flex:1}
+.who{font:400 12px/1.6 var(--sans);letter-spacing:.04em;color:var(--muted);margin:18px 0 22px}
+.go{align-self:flex-start;display:inline-flex;align-items:center;gap:10px;border:1px solid var(--char);border-radius:999px;padding:10px 22px;min-height:44px;font:500 13px/1 var(--sans);letter-spacing:.08em;color:var(--char);transition:background .2s,color .2s}
+.sys:hover .go,.go:focus-visible{background:var(--char);color:#fff}
+.go:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.url{font:400 11px/1 var(--sans);letter-spacing:.06em;color:var(--muted);margin-top:14px}
+
+footer{border-top:1px solid var(--line);padding:26px 0 40px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:400 12px/1.6 var(--sans);color:var(--muted);letter-spacing:.04em}
+footer a:hover{color:var(--ink)}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr}
+  .photo{aspect-ratio:16/9;order:-1}
+  .systems{grid-template-columns:1fr}
+  .sys{border-right:0;border-bottom:1px solid var(--line);min-height:0}
+  .sys:last-child{border-bottom:0}
+}
+@media (max-width:600px){
+  header{flex-wrap:wrap}
+  .top-r{width:100%;justify-content:space-between}
+  .sys{padding:28px 4px}
+}
+@media (prefers-reduced-motion:reduce){.sys,.go{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="mark" href="/" data-home>Travelologist</a>
+    <div class="top-r">
+      <nav class="langs" aria-label="语言">
+        <a href="?lang=zh" data-lang="zh">简体中文</a><a href="?lang=en" data-lang="en">English</a><a href="?lang=ja" data-lang="ja">日本語</a><a href="?lang=ko" data-lang="ko">한국어</a><a href="?lang=es" data-lang="es">Español</a>
+      </nav>
+      <a class="home" href="/" data-home data-t="back">← 返回首页</a>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="crumb"><a href="/" data-home data-t="home">首页</a> ／ <span data-t="title">综合运营</span></p>
+      <h1 data-t="title">综合运营</h1>
+      <p class="en">OPERATIONS</p>
+      <p class="lead" data-t="lead">旅享家各个系统的统一入口。请选择要进入的系统。</p>
+    </div>
+    <figure class="photo" style="margin:0">
+      <img src="/assets/img/space-base.jpg" alt="" loading="eager">
+      <figcaption>Under the Plane Trees</figcaption>
+    </figure>
+  </section>
+
+  <section class="systems" aria-label="系统">
+    <a class="sys" href="/ury/" target="_blank" rel="noopener">
+      <span class="no">01</span>
+      <h2 data-t="s1">实训系统</h2>
+      <span class="sys-en">TRAINING SYSTEM</span>
+      <p data-t="s1d">学员在系统中完成日常经营训练，教师据此带教与复盘。</p>
+      <span class="who" data-t="s1w">基地学员 · 指导教师</span>
+      <span class="go"><span data-t="s1b">登录实训系统</span> →</span>
+      <span class="url">travelologist.cloud/ury</span>
+    </a>
+    <a class="sys" href="/cashier/" target="_blank" rel="noopener">
+      <span class="no">02</span>
+      <h2 data-t="s2">金流系统</h2>
+      <span class="sys-en">PAYMENT SYSTEM</span>
+      <p data-t="s2d">门店点单与收银，会员次卡与折扣卡，免单与退款，营业报表与成本。</p>
+      <span class="who" data-t="s2w">收银员 · 店长 · 项目经理</span>
+      <span class="go"><span data-t="s2b">登录金流系统</span> →</span>
+      <span class="url">travelologist.cloud/cashier</span>
+    </a>
+    <a class="sys" href="/pos-admin/" target="_blank" rel="noopener">
+      <span class="no">03</span>
+      <h2 data-t="s3">账号管理</h2>
+      <span class="sys-en">ACCOUNTS</span>
+      <p data-t="s3d">金流系统的员工账号与工号、身份权限、重置账号与云端登录记录。</p>
+      <span class="who" data-t="s3w">综合管理 · 项目经理</span>
+      <span class="go"><span data-t="s3b">进入账号管理</span> →</span>
+      <span class="url">travelologist.cloud/pos-admin</span>
+    </a>
+  </section>
+
+  <footer>
+    <span data-t="foot">梧桐下·旅享家饮品生产性实训基地 · 南京旅游职业学院</span>
+    <a href="mailto:prk@nith.edu.cn">prk@nith.edu.cn</a>
+  </footer>
+</div>
+<script>
+{
+  const T = {
+    zh: { html: 'zh-CN', doc: '综合运营 · 梧桐下·旅享家', home: '首页', back: '← 返回首页', title: '综合运营',
+      lead: '旅享家各个系统的统一入口。请选择要进入的系统。',
+      s1: '实训系统', s1d: '学员在系统中完成日常经营训练，教师据此带教与复盘。', s1w: '基地学员 · 指导教师', s1b: '登录实训系统',
+      s2: '金流系统', s2d: '门店点单与收银，会员次卡与折扣卡，免单与退款，营业报表与成本。', s2w: '收银员 · 店长 · 项目经理', s2b: '登录金流系统',
+      s3: '账号管理', s3d: '金流系统的员工账号与工号、身份权限、重置账号与云端登录记录。', s3w: '综合管理 · 项目经理', s3b: '进入账号管理',
+      foot: '梧桐下·旅享家饮品生产性实训基地 · 南京旅游职业学院', homeUrl: '/' },
+    en: { html: 'en', doc: 'Operations · Travelologist', home: 'Home', back: '← Back to home', title: 'Operations',
+      lead: 'One entrance to every Travelologist system. Choose the one you need.',
+      s1: 'Training System', s1d: 'Trainees run daily operations training in the system; faculty use it for mentoring and reviews.', s1w: 'Trainees · Faculty', s1b: 'Log in to Training',
+      s2: 'Payment System', s2d: 'Orders and checkout, punch cards and discount cards, comps and refunds, sales and cost reports.', s2w: 'Cashiers · Store leads · Project managers', s2b: 'Log in to Payments',
+      s3: 'Accounts', s3d: 'Staff accounts and IDs for the payment system, roles and permissions, account resets and cloud sign-in records.', s3w: 'Administrators · Project managers', s3b: 'Manage accounts',
+      foot: 'Under the Plane Trees · Travelologist Beverage Production Training Base · Nanjing Institute of Tourism & Hospitality', homeUrl: '/en/' },
+    ja: { html: 'ja', doc: '総合運営 · 梧桐下・旅享家', home: 'ホーム', back: '← ホームへ戻る', title: '総合運営',
+      lead: '旅享家の各システムへの入口です。利用するシステムを選んでください。',
+      s1: '実習システム', s1d: '受講生は日々の経営トレーニングを行い、教員はその記録をもとに指導と振り返りを行います。', s1w: '受講生 · 指導教員', s1b: '実習システムにログイン',
+      s2: '決済システム', s2d: '店舗の注文とレジ、回数券と割引カード、無料提供と返金、売上と原価のレポート。', s2w: 'レジ担当 · 店長 · プロジェクトマネージャー', s2b: '決済システムにログイン',
+      s3: 'アカウント管理', s3d: '決済システムのスタッフアカウントと社員番号、権限、アカウントのリセット、クラウドのログイン記録。', s3w: '総合管理 · プロジェクトマネージャー', s3b: 'アカウント管理へ',
+      foot: '梧桐下・旅享家 ドリンク生産型実習拠点 · 南京旅游職業学院', homeUrl: '/ja/' },
+    ko: { html: 'ko', doc: '통합 운영 · 오동나무 아래·여향가', home: '홈', back: '← 홈으로', title: '통합 운영',
+      lead: '여향가의 모든 시스템으로 들어가는 입구입니다. 사용할 시스템을 선택하세요.',
+      s1: '실습 시스템', s1d: '학생은 일상 경영 훈련을 수행하고, 교원은 이를 바탕으로 지도와 리뷰를 진행합니다.', s1w: '학생 · 지도교원', s1b: '실습 시스템 로그인',
+      s2: '결제 시스템', s2d: '매장 주문과 계산, 회수권과 할인 카드, 무료 제공과 환불, 매출과 원가 보고서.', s2w: '계산원 · 점장 · 프로젝트 매니저', s2b: '결제 시스템 로그인',
+      s3: '계정 관리', s3d: '결제 시스템의 직원 계정과 사번, 권한, 계정 초기화, 클라우드 로그인 기록.', s3w: '종합 관리 · 프로젝트 매니저', s3b: '계정 관리로',
+      foot: '오동나무 아래·여향가 음료 생산형 실습기지 · 난징여유직업학원', homeUrl: '/ko/' },
+    es: { html: 'es', doc: 'Operaciones · Travelologist', home: 'Inicio', back: '← Volver al inicio', title: 'Operaciones',
+      lead: 'Un único acceso a todos los sistemas de Travelologist. Elige el que necesitas.',
+      s1: 'Sistema de formación', s1d: 'Los participantes realizan la práctica diaria de gestión; el profesorado la utiliza para tutorizar y revisar.', s1w: 'Participantes · Profesorado', s1b: 'Acceder a formación',
+      s2: 'Sistema de cobro', s2d: 'Pedidos y caja, bonos y tarjetas de descuento, invitaciones y devoluciones, informes de ventas y costes.', s2w: 'Cajeros · Encargados · Jefes de proyecto', s2b: 'Acceder a cobros',
+      s3: 'Gestión de cuentas', s3d: 'Cuentas y números de empleado del sistema de cobro, permisos, restablecimiento de cuentas y registros de acceso.', s3w: 'Administración · Jefes de proyecto', s3b: 'Gestionar cuentas',
+      foot: 'Bajo los Plátanos · Centro de Formación Productiva en Bebidas Travelologist', homeUrl: '/es/' },
+  };
+  const q = new URLSearchParams(location.search).get('lang');
+  const ref = (document.referrer.match(/travelologist\.cloud\/(en|ja|ko|es)\//) || [])[1];
+  const lang = T[q] ? q : T[ref] ? ref : 'zh';
+  const t = T[lang];
+  document.documentElement.lang = t.html;
+  // In English the small English subtitles would only repeat the titles.
+  if (lang === 'en') for (const el of document.querySelectorAll('.en, .sys-en')) el.hidden = true;
+  document.title = t.doc;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.dataset.t];
+  for (const el of document.querySelectorAll('[data-home]')) el.setAttribute('href', t.homeUrl);
+  for (const el of document.querySelectorAll('[data-lang]')) {
+    if (el.dataset.lang === lang) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+  }
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Travelologist POS
 
-Travelologist 门店的点单、收银、会员与结算系统 0.5.0，支持 macOS 和 Windows 10/11。员工登录由腾讯云开发 CloudBase 验证，业务数据保存在本机。
+Travelologist 门店的点单、收银、会员与结算系统 0.5.1，支持 macOS 和 Windows 10/11。员工登录由腾讯云开发 CloudBase 验证，业务数据保存在本机。
 
 ## 功能
 

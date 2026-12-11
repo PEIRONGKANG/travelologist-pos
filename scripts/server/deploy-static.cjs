@@ -12,7 +12,8 @@ const I = process.env.INSTANCE || 'lhins-3mlseukg';
 
 async function deployStatic(dist, target) {
   if (!/^\/opt\/travelologist-[a-z0-9-]+\/[a-z0-9-]+$/.test(target)) throw new Error('unexpected target folder: ' + target);
-  const tgz = execFileSync('tar', ['-czf', '-', 'index.html', 'assets'], { cwd: dist });
+  const entries = ['index.html', 'assets'].filter((f) => require('fs').existsSync(path.join(dist, f)));
+  const tgz = execFileSync('tar', ['-czf', '-', ...entries], { cwd: dist });
   const sha = crypto.createHash('sha256').update(tgz).digest('hex');
   const parts = tgz.toString('base64').match(/.{1,40000}/g);
   const tmp = '/tmp/tvl-upload-' + crypto.randomBytes(4).toString('hex');
@@ -33,7 +34,7 @@ rm -rf ${target}.old
 mv ${target}.new ${target}
 chmod -R a+rX $(dirname ${target})
 rm -rf ${tmp}
-ls ${target}/assets`, 60);
+ls -R ${target} | head -20`, 60);
   if (r.status !== 'SUCCESS') throw new Error('install failed: ' + r.out);
   return r.out;
 }

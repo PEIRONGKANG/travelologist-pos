@@ -129,6 +129,7 @@ function AdminLogin(props: { onLogin: (r: LoginResult) => void }) {
           </>
         )}
         <div className="admin-foot">
+          <a className="link sm" href="/ops/">← 返回综合运营</a>
           <button className="link sm" onClick={() => setShowUrl(!showUrl)}>云端地址</button>
           {showUrl && (
             <div className="toolbar">

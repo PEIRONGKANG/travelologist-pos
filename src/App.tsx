@@ -165,6 +165,7 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
               </div>
             )}
             <p className="small muted">用工号登录；如果设置过账号名或邮箱，也可以用它们登录。忘记密码请联系综合管理重置。</p>
+            {import.meta.env.VITE_DEFAULT_CLOUD && <a className="link sm back-ops" href="/ops/">← 返回综合运营</a>}
           </>
         ) : (
           <>

@@ -363,3 +363,4 @@ form.login-card { margin: 0; }
 .pw-toggle { position: absolute; right: 6px; }
 .cred .primary.big { margin-top: 4px; }
 .temp-pw { font: 600 26px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; background: var(--soft); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; margin: 10px 0; user-select: all; }
+.back-ops { display: inline-block; margin-top: 6px; }
