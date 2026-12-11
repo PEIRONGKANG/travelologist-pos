@@ -57,11 +57,19 @@ function need(v, what) {
   });
 
   // 2. Collections, readable and writable only by the server side (the function), never by client SDKs.
+  // If this key may not manage the database, the function creates the collections itself on first use;
+  // their permission then has to be set to 仅管理端可读写 in the console.
   const tcb = app.commonService('tcb', '2018-06-08');
+  const aclTodo = [];
   for (const name of Object.values(C)) {
-    await app.database.createCollectionIfNotExists(name);
-    await tcb.call({ Action: 'ModifyDatabaseACL', Param: { EnvId: envId, CollectionName: name, AclTag: 'ADMINONLY' } });
-    console.log(`集合 ${name}：仅管理端可读写`);
+    try {
+      await app.database.createCollectionIfNotExists(name);
+      await tcb.call({ Action: 'ModifyDatabaseACL', Param: { EnvId: envId, CollectionName: name, AclTag: 'ADMINONLY' } });
+      console.log(`集合 ${name}：仅管理端可读写`);
+    } catch (e) {
+      aclTodo.push(name);
+      console.warn(`集合 ${name}：此密钥无权设置（${String(e.message || e).slice(0, 80)}），将由云函数首次运行时创建`);
+    }
   }
 
   // 3. HTTP access.
@@ -83,11 +91,13 @@ function need(v, what) {
       const j = await r.json();
       if (j.ok) {
         console.log(`\n部署完成。收银程序里填写的云端地址：\n${url}\n首次登录：身份「综合管理」，工号 0001，PIN 0000（登录后必须修改）。`);
+        if (aclTodo.length) console.log(`请在控制台把这些集合的权限设为「仅管理端可读写」：${aclTodo.join('、')}`);
         return;
       }
     } catch { /* not ready yet */ }
     await new Promise((r) => setTimeout(r, 10000));
   }
   console.error(`已部署，但 ${url} 暂时没有正确响应。几分钟后用浏览器打开它，看到 POST only 即表示正常。`);
+  if (aclTodo.length) console.error(`另外请在控制台把这些集合的权限设为「仅管理端可读写」：${aclTodo.join('、')}`);
   process.exit(1);
 })().catch((e) => { console.error('部署失败：', e.message || e); process.exit(1); });

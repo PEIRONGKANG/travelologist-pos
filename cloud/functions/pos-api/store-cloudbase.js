@@ -3,7 +3,10 @@
 const tcb = require('@cloudbase/node-sdk');
 
 function createCloudbaseStore() {
-  const app = tcb.init({ env: tcb.SYMBOL_CURRENT_ENV });
+  // Classic event functions get credentials injected automatically. The newer CloudBase function backend
+  // does not: it needs a server API Key in the function's environment variable CLOUDBASE_APIKEY.
+  const accessKey = process.env.CLOUDBASE_APIKEY;
+  const app = tcb.init({ env: tcb.SYMBOL_CURRENT_ENV, ...(accessKey ? { accessKey } : {}) });
   const db = app.database();
   const ready = new Set();
 

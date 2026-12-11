@@ -321,7 +321,13 @@ function createApi(store, now = () => Date.now()) {
     } catch (e) {
       if (e instanceof ApiError) return { ok: false, status: e.status, error: e.message };
       console.error(e);
-      return { ok: false, status: 500, error: '云端出错，请稍后再试' };
+      // A short code helps diagnose (e.g. a database not enabled); no request data is echoed.
+      let code = String((e && (e.code || e.name)) || '').slice(0, 60);
+      if (/MISSING_CREDENTIALS|secretId or secretKey|getCredential/i.test(`${code} ${e && e.message}`)) {
+        code = '云函数缺少 CLOUDBASE_APIKEY，请在云函数配置中开启 API Key';
+      }
+      const msg = String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 120);
+      return { ok: false, status: 500, error: `云端出错，请稍后再试（${code}${code && msg ? '：' : ''}${msg}）` };
     }
   };
 }
