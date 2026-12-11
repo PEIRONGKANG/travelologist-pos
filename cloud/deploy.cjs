@@ -46,7 +46,9 @@ function need(v, what) {
   console.log(exists ? `更新云函数 ${NAME}…` : `创建云函数 ${NAME}…`);
   await app.functions.createFunction({
     func: {
-      name: NAME, handler: 'index.main', runtime: 'Nodejs16.13', timeout: 10, memorySize: 256,
+      // No runtime: the SDK picks the environment's default (Node.js 24 on the newer CloudBase function backend).
+      // The newer backend only offers 1024 MB and up.
+      name: NAME, handler: 'index.main', timeout: 10, memorySize: 1024,
       installDependency: true, ignore: ['node_modules'],
     },
     functionRootPath: path.join(__dirname, 'functions'),
