@@ -13,7 +13,8 @@ Never ship a web or Mac change without the matching Windows installer.
 ## Where things live
 - Cloud: CloudBase env `shared-python-d8geanu5h9cdca04d` (ap-shanghai), function `pos-api` (new "cbf" backend, Node 24, needs `CLOUDBASE_APIKEY`).
 - Server: Lighthouse `lhins-3mlseukg` (Ubuntu 24.04, plain Nginx, no 宝塔). Site config `/etc/nginx/sites-available/ops-training`; our rules sit between `# BEGIN travelologist-pos` and `# END travelologist-pos`.
-- Website paths: `/` homepage (static, `/opt/travelologist-static-20261206`, owner uploads it from a Mac), `/ops/` 综合运营 page (`site/ops/`), `/cashier/` web cashier, `/pos-admin/` account admin, `/pos-api` → CloudBase, `/ury/` the training system (ERPNext/URY in Docker, not ours). `/ptb/` was the old page: retired 2026-12-12, redirects to `/ops/`.
+- Website paths: `/` homepage (static, `/opt/travelologist-static-20261206`, owner uploads it from a Mac), `/ops/` 综合运营 page (`site/ops/`), `/cashier/` web cashier, `/pos-admin/` account admin, `/pos-api` → CloudBase, `/ury/` the training system (ERPNext/URY in Docker, not ours). `/ptb/` was the old page (URY `www/travelologist-home*`): retired 2026-12-12 — files removed from the running backend and the ERP source, `/ptb/` and `/travelologist-home*` redirect to `/ops/`.
+- The ERP project `/opt/travelologist-erp` has its own `AGENTS.MD`. Its source is ahead of the running image: never rebuild/redeploy that image without the owner's go-ahead.
 - Server changes go through Tencent Cloud TAT (`scripts/server/tc3.cjs`); always back up, `nginx -t`, roll back on failure. Deployment record and rollback: `docs/网页管理端-上线.md`.
 
 ## Tests (run before every release)
