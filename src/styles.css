@@ -352,3 +352,9 @@ form.login-card { margin: 0; }
 .login-card .cred { align-self: flex-start; }
 .side-actions { display: flex; flex-direction: column; align-items: flex-end; }
 .avatar.admin { background: #d9b98c; color: var(--rail); }
+.offline-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 26px; background: var(--gold-soft); color: var(--gold); border-bottom: 1px solid #ecdcb6; font-size: 14px; position: sticky; top: 0; z-index: 5; }
+.offline-banner b { margin-right: 4px; }
+.offline-note { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.offline-note p { margin: 0; }
+.main { display: flex; flex-direction: column; }
+.main > .pos { flex: 1; min-height: 0; height: auto; }

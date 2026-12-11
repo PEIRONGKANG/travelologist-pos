@@ -260,3 +260,22 @@ export interface Setting {
   key: string;
   value: unknown;
 }
+
+/**
+ * Offline login record for a staff member who logged in on this device while online.
+ * Holds a PBKDF2 hash of the PIN, never the PIN. Valid for a limited number of days after the last online login.
+ */
+export interface OfflineCred {
+  staffId: string;
+  employeeNo: string;
+  name: string;
+  roleId: string;
+  salt: string;
+  verifier: string;
+  /** When this verifier was made (sent to the cloud to detect PIN changes elsewhere). */
+  cachedAt: number;
+  /** Last successful online login or authorisation on this device. */
+  lastOnlineAt: number;
+  failCount: number;
+  lockedUntil: number;
+}

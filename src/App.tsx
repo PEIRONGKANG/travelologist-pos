@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { audit, db, seedIfEmpty } from './db';
-import { cloud, deviceName, getCloudUrl, normalizeCloudUrl, setCloudUrl, type LoginResult } from './cloud';
+import { cloud, deviceName, getCloudUrl, isOfflineError, normalizeCloudUrl, setCloudUrl, type LoginResult } from './cloud';
+import { offlineCacheSummary, offlineLogin, rememberOffline, revokeOffline } from './offline';
 import { CredentialForm } from './ui/credentials';
 import { PrintHost } from './ui/receipt';
 import type { Perm, Role } from './types';
@@ -104,6 +105,7 @@ function CloudSetup(props: { onDone: () => void }) {
 function Login(props: { onLogin: (r: LoginResult) => void }) {
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [loadErr, setLoadErr] = useState('');
+  const [offline, setOffline] = useState(false);
   const [role, setRole] = useState<Role | null>(null);
 
   const load = async () => {
@@ -111,9 +113,17 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
     try {
       const r = await cloud<{ roles: Role[] }>('roles');
       setRoles(r.roles);
+      setOffline(false);
       await db.roles.bulkPut(r.roles);
     } catch (e) {
-      setLoadErr((e as Error).message);
+      // Cloud unreachable: offer the identities this device knows, for offline login.
+      const cached = isOfflineError(e) ? await db.roles.toArray() : [];
+      if (cached.length && (await db.offline.count()) > 0) {
+        setRoles(cached.filter((r) => r.tier).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99)));
+        setOffline(true);
+      } else {
+        setLoadErr((e as Error).message);
+      }
     }
   };
   useEffect(() => { load(); }, []);
@@ -125,6 +135,12 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
         {!role ? (
           <>
             <h2>请选择身份</h2>
+            {offline && (
+              <div className="hint-box offline-note">
+                <p>暂时连不上云端。最近在本机联网登录过的员工可以离线登录。</p>
+                <button className="ghost sm" onClick={load}>重新连接</button>
+              </div>
+            )}
             {loadErr ? (
               <div className="hint-box">
                 <p>{loadErr}</p>
@@ -152,13 +168,27 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
               key={role.id}
               onSubmit={async (no, pin) => {
                 try {
-                  const r = await cloud<LoginResult>('login', { roleId: role.id, employeeNo: no, pin, device: deviceName() });
+                  const r = await cloud<LoginResult>('login', {
+                    roleId: role.id, employeeNo: no, pin, device: deviceName(), offlineCache: await offlineCacheSummary(),
+                  });
+                  await revokeOffline(r.revoked ?? []);
                   await cacheAccounts([r.staff], r.roles);
+                  // An initial PIN is not remembered; the new one is, once changed.
+                  if (!r.staff.mustChangePin) await rememberOffline(r.staff, pin);
                   await audit(r.staff.id, '登录', `${r.staff.name}（${r.role.name}，工号 ${r.staff.employeeNo}）`);
                   props.onLogin(r);
                   return null;
                 } catch (e) {
-                  return (e as Error).message;
+                  if (!isOfflineError(e)) return (e as Error).message;
+                  const o = await offlineLogin(role.id, no, pin, role.name);
+                  if ('error' in o) return o.error;
+                  await audit(o.staff.id, '离线登录', `${o.staff.name}（${o.role.name}，工号 ${o.staff.employeeNo}）· 云端无法连接`);
+                  props.onLogin({
+                    token: '', expiresAt: 0, offline: true, role: o.role, roles: await db.roles.toArray(),
+                    staff: { id: o.staff.id, employeeNo: o.staff.employeeNo!, name: o.staff.name, roleId: o.staff.roleId,
+                      active: true, mustChangePin: false, createdAt: 0, updatedAt: 0 },
+                  });
+                  return null;
                 }
               }}
             />
@@ -184,6 +214,7 @@ function ForceChangePin(props: { login: LoginResult; onDone: () => void; onCance
     try {
       // The PIN just used to log in is the old one; the cloud checks it again.
       await cloud('changePin', { token: props.login.token, oldPin: old, newPin: pin });
+      await rememberOffline(props.login.staff, pin);
       props.onDone();
     } catch (x) {
       setErr((x as Error).message);
@@ -225,7 +256,7 @@ function Logo() {
 }
 
 function Shell() {
-  const { staff, role, can, logout } = useSession();
+  const { staff, role, can, logout, offline, toast } = useSession();
   const nav = NAV.filter((n) => !n.perm || can(n.perm));
   const [page, setPage] = useState<PageKey>('pos');
   const [pinOpen, setPinOpen] = useState(false);
@@ -253,6 +284,19 @@ function Shell() {
         </div>
       </aside>
       <main className="main">
+        {offline && (
+          <div className="offline-banner" role="status">
+            <span><b>离线模式</b>：连不上云端，已用本机记录登录。收银、会员、订单照常使用；员工账号和改 PIN 需要联网。</span>
+            <button className="ghost sm" onClick={async () => {
+              try {
+                await cloud('ping');
+                toast('网络已恢复：请退出后重新登录，以使用云端功能');
+              } catch (e) {
+                toast((e as Error).message, 'err');
+              }
+            }}>检查网络</button>
+          </div>
+        )}
         {current === 'pos' && <PosPage />}
         {current === 'orders' && <OrdersPage />}
         {current === 'members' && <MembersPage />}

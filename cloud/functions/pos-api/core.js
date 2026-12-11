@@ -71,7 +71,7 @@ function createApi(store, now = () => Date.now()) {
       const { salt, hash } = hashPin(INITIAL_ADMIN.pin);
       await store.put(C.staff, 'staff-admin', {
         employeeNo: INITIAL_ADMIN.employeeNo, name: INITIAL_ADMIN.name, roleId: 'role-admin',
-        pinHash: hash, pinSalt: salt, active: true, mustChangePin: true, failCount: 0, lockedUntil: 0,
+        pinHash: hash, pinSalt: salt, pinChangedAt: now(), active: true, mustChangePin: true, failCount: 0, lockedUntil: 0,
         createdAt: now(), updatedAt: now(),
       });
       await log('', '初始化', `创建综合管理账号 ${INITIAL_ADMIN.employeeNo}`);
@@ -153,6 +153,21 @@ function createApi(store, now = () => Date.now()) {
     return TIER_RANK[actorRole.tier] > TIER_RANK[targetRole.tier];
   }
 
+  /**
+   * The device keeps offline-login records for staff who logged in there. Tell it which to drop:
+   * accounts gone, stopped, moved to another identity, or whose PIN changed since the record was made.
+   */
+  async function revokedOffline(cache) {
+    if (!Array.isArray(cache)) return [];
+    const out = [];
+    for (const c of cache.slice(0, 200)) {
+      if (!c || typeof c.id !== 'string') continue;
+      const s = await store.get(C.staff, c.id);
+      if (!s || !s.active || s.roleId !== c.roleId || (s.pinChangedAt || 0) > Number(c.at || 0)) out.push(c.id);
+    }
+    return out;
+  }
+
   const actions = {
     async ping() {
       await seed();
@@ -165,7 +180,7 @@ function createApi(store, now = () => Date.now()) {
       return { roles: (await allRoles()).map(publicRole) };
     },
 
-    async login({ roleId, employeeNo, pin, device }) {
+    async login({ roleId, employeeNo, pin, device, offlineCache }) {
       await seed();
       const role = await store.get(C.roles, roleId);
       if (!role) fail(400, '请选择身份');
@@ -174,7 +189,10 @@ function createApi(store, now = () => Date.now()) {
       const expiresAt = now() + SESSION_MS;
       await store.put(C.sessions, sha256(token), { staffId: staff._id, createdAt: now(), expiresAt, device: String(device || '').slice(0, 60) });
       await log(staff._id, '登录', `${staff.name}（${role.name}，工号 ${staff.employeeNo}）`, { device: String(device || '').slice(0, 60) });
-      return { token, expiresAt, staff: publicStaff(staff), role: publicRole(role), roles: (await allRoles()).map(publicRole) };
+      return {
+        token, expiresAt, staff: publicStaff(staff), role: publicRole(role), roles: (await allRoles()).map(publicRole),
+        revoked: await revokedOffline(offlineCache),
+      };
     },
 
     async logout({ token }) {
@@ -197,7 +215,7 @@ function createApi(store, now = () => Date.now()) {
       checkNewPin(newPin);
       if (String(newPin) === String(oldPin)) fail(400, '新 PIN 不能与原 PIN 相同');
       const { salt, hash } = hashPin(String(newPin));
-      await store.update(C.staff, staff._id, { pinHash: hash, pinSalt: salt, mustChangePin: false, updatedAt: now() });
+      await store.update(C.staff, staff._id, { pinHash: hash, pinSalt: salt, pinChangedAt: now(), mustChangePin: false, updatedAt: now() });
       await log(staff._id, '修改 PIN', staff.name);
       return { ok: true };
     },
@@ -254,7 +272,7 @@ function createApi(store, now = () => Date.now()) {
       delete doc._id;
       if (pin) {
         const { salt, hash } = hashPin(String(pin));
-        Object.assign(doc, { pinHash: hash, pinSalt: salt, mustChangePin: true, failCount: 0, lockedUntil: 0 });
+        Object.assign(doc, { pinHash: hash, pinSalt: salt, pinChangedAt: now(), mustChangePin: true, failCount: 0, lockedUntil: 0 });
       }
       await store.put(C.staff, id, doc);
       if (!doc.active) {

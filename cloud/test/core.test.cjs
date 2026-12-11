@@ -174,3 +174,27 @@ test('HTTP access: CORS preflight, JSON body, base64 body, errors in body', asyn
   const direct = await main({ action: 'ping' });
   assert.equal(direct.ok, true);
 });
+
+test('login tells the device which offline-login records to drop', async () => {
+  const { ok, login, clock } = setup();
+  const admin = await login('role-admin', '0001', '0000', '2468');
+  await ok('staff.save', { token: admin.token, staff: { employeeNo: '1002', name: '小李', roleId: 'role-cashier' }, pin: '0000' });
+  await ok('staff.save', { token: admin.token, staff: { employeeNo: '1003', name: '小王', roleId: 'role-cashier' }, pin: '0000' });
+  const li = await login('role-cashier', '1002', '0000', '1357');
+  const wang = await login('role-cashier', '1003', '0000', '1470');
+  clock.advance(1000);
+  const cachedAt = clock.now();
+  const cache = [
+    { id: li.staff.id, roleId: 'role-cashier', at: cachedAt },
+    { id: wang.staff.id, roleId: 'role-cashier', at: cachedAt },
+    { id: admin.staff.id, roleId: 'role-admin', at: cachedAt },
+    { id: 'staff-gone', roleId: 'role-cashier', at: cachedAt },
+  ];
+  clock.advance(1000);
+  // 小李 stopped; 小王's PIN reset by 综合管理 (changed after the record was made).
+  const list = (await ok('staff.list', { token: admin.token })).staff;
+  await ok('staff.save', { token: admin.token, staff: { ...list.find((s) => s.employeeNo === '1002'), active: false } });
+  await ok('staff.save', { token: admin.token, staff: list.find((s) => s.employeeNo === '1003'), pin: '0000' });
+  const r = await ok('login', { roleId: 'role-admin', employeeNo: '0001', pin: '2468', offlineCache: cache });
+  assert.deepEqual(r.revoked.sort(), [li.staff.id, wang.staff.id, 'staff-gone'].sort());
+});

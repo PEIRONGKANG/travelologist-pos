@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ALL_TABLES, audit, db, setSetting } from '../db';
 import { cloud, getCloudUrl, normalizeCloudUrl, setCloudUrl } from '../cloud';
+import { clearOffline, DEFAULT_OFFLINE_DAYS, getOfflineDays, rememberOffline, setOfflineDays } from '../offline';
 import { useSession } from '../session';
 import { Field, Modal } from '../ui/kit';
 import { saveText, today } from '../util';
@@ -57,6 +58,7 @@ export function SettingsPage() {
         </Field>
       </section>
       <CloudSection />
+      <OfflineSection />
       <section className="panel narrow">
         <h3>数据备份与恢复</h3>
         <p className="muted">数据保存在本机。建议每天营业结束后备份一次，存到 U 盘或网盘。</p>
@@ -68,7 +70,7 @@ export function SettingsPage() {
       </section>
       <section className="panel narrow">
         <h3>关于</h3>
-        <p className="small muted">Travelologist POS 0.3.0 · 登录由云端验证，业务数据保存在本机</p>
+        <p className="small muted">Travelologist POS 0.4.0 · 登录由云端验证，业务数据保存在本机</p>
       </section>
       {restore && (
         <Modal title="确认恢复数据" onClose={() => setRestore(null)} width={440}
@@ -82,7 +84,7 @@ export function SettingsPage() {
 
 /** Change my own PIN; checked and stored in the cloud. Open to every account. */
 export function PinDialog(props: { onClose: () => void }) {
-  const { api, toast } = useSession();
+  const { api, toast, staff } = useSession();
   const [old, setOld] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
@@ -93,6 +95,7 @@ export function PinDialog(props: { onClose: () => void }) {
     setBusy(true);
     try {
       await api('changePin', { oldPin: old, newPin: pin });
+      await rememberOffline({ ...staff, employeeNo: staff.employeeNo ?? '' }, pin);
       toast('PIN 已修改');
       props.onClose();
     } catch (e) {
@@ -110,6 +113,43 @@ export function PinDialog(props: { onClose: () => void }) {
       <Field label="新 PIN（4–8 位数字，不要用重复或连续的数字）">{f(pin, setPin)}</Field>
       <Field label="再次输入新 PIN">{f(pin2, setPin2)}</Field>
     </Modal>
+  );
+}
+
+function OfflineSection() {
+  const { toast, staff } = useSession();
+  const saved = useLiveQuery(() => getOfflineDays(), [], DEFAULT_OFFLINE_DAYS);
+  const people = useLiveQuery(() => db.offline.orderBy('employeeNo').toArray(), [], []);
+  const [days, setDays] = useState<number | null>(null);
+  const value = days ?? saved;
+  return (
+    <section className="panel narrow">
+      <h3>断网时离线登录</h3>
+      <p className="muted">
+        连不上云端时，最近在这台电脑上联网登录过的员工，可以用工号和 PIN 离线登录和授权。本机只保存 PIN 的哈希，不保存 PIN 本身。
+        每次联网登录时，已停用、改过 PIN 或换了身份的员工会被自动移出离线名单。
+      </p>
+      <Field label="上次联网登录后，允许离线登录的天数（0 = 不允许离线登录）" group>
+        <div className="toolbar">
+          <input type="number" min={0} max={30} value={value} onChange={(e) => setDays(Number(e.target.value))} style={{ maxWidth: 120 }} />
+          <button className="primary" disabled={days === null || days === saved} onClick={async () => {
+            await setOfflineDays(value);
+            if (value === 0) await clearOffline();
+            await audit(staff.id, '离线登录设置', value === 0 ? '关闭离线登录' : `${value} 天`);
+            setDays(null);
+            toast('已保存');
+          }}>保存</button>
+        </div>
+      </Field>
+      <p className="small muted">
+        本机离线名单（{people.length} 人）：{people.length ? people.map((p) => `${p.name}（${p.employeeNo}）`).join('、') : '无'}
+      </p>
+      {people.length > 0 && (
+        <button className="ghost" onClick={async () => { await clearOffline(); await audit(staff.id, '清除离线名单', `${people.length} 人`); toast('已清除，联网登录后会重新记录'); }}>
+          清除本机离线名单
+        </button>
+      )}
+    </section>
   );
 }
 

@@ -69,7 +69,14 @@ export interface LoginResult {
   staff: CloudStaff;
   role: Role;
   roles: Role[];
+  /** Offline-login records this device should drop (sent back by the cloud). */
+  revoked?: string[];
+  /** Logged in from this device's offline records because the cloud could not be reached. */
+  offline?: boolean;
 }
+
+/** A network failure (cloud unreachable / timeout), as opposed to the cloud saying no. */
+export const isOfflineError = (e: unknown) => e instanceof CloudError && e.status === 0;
 
 /** The cloud account as the local Staff record used for names in orders, receipts and logs (no PIN). */
 export const toLocalStaff = (s: CloudStaff): Staff => ({

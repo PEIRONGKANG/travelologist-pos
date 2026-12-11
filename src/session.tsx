@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 import { useLiveQuery } from 'dexie-react-hooks';
 import { audit, db, PERMS } from './db';
 import { roleCan } from './auth';
-import { cloud, CloudError, toLocalStaff, type CloudStaff, type LoginResult } from './cloud';
+import { cloud, CloudError, isOfflineError, toLocalStaff, type CloudStaff, type LoginResult } from './cloud';
+import { offlineAuthorize, rememberOffline } from './offline';
 import { CredentialForm } from './ui/credentials';
 import type { Perm, Role, Staff } from './types';
 import { Modal } from './ui/kit';
@@ -17,6 +18,8 @@ interface AuthRequest {
 
 interface Session {
   staff: Staff;
+  /** Logged in from this device's offline records; cloud features are unavailable. */
+  offline: boolean;
   role: Role | undefined;
   roles: Role[];
   can: (p: Perm) => boolean;
@@ -65,7 +68,9 @@ export function SessionProvider(props: { login: LoginResult; onLogout: () => voi
   }, []);
 
   const { onLogout } = props;
+  const offline = !!props.login.offline;
   const api = useCallback(async <T,>(action: string, params: Record<string, unknown> = {}) => {
+    if (offline) throw new CloudError(0, '离线登录时不能使用云端功能，请联网后退出并重新登录');
     try {
       return await cloud<T>(action, { ...params, token });
     } catch (e) {
@@ -75,7 +80,7 @@ export function SessionProvider(props: { login: LoginResult; onLogout: () => voi
       }
       throw e;
     }
-  }, [token, toast, onLogout]);
+  }, [token, toast, onLogout, offline]);
 
   const refresh = useCallback(async () => {
     const r = await api<{ staff: CloudStaff; role: Role; roles: Role[] }>('me');
@@ -95,12 +100,12 @@ export function SessionProvider(props: { login: LoginResult; onLogout: () => voi
   );
 
   const logout = useCallback(() => {
-    cloud('logout', { token }).catch(() => {});
+    if (token) cloud('logout', { token }).catch(() => {});
     audit(staff.id, '退出', staff.name);
     onLogout();
   }, [token, staff.id, staff.name, onLogout]);
 
-  const value: Session = { staff, role, roles, can, authorize, api, refresh, toast, logout };
+  const value: Session = { staff, offline, role, roles, can, authorize, api, refresh, toast, logout };
 
   return (
     <Ctx.Provider value={value}>
@@ -136,10 +141,17 @@ function AuthDialog(props: { req: AuthRequest; api: Session['api']; onDone: (s: 
           try {
             const r = await props.api<{ staff: CloudStaff }>('verify', { employeeNo: no, pin, perm: props.req.perm, purpose: props.req.title });
             await cacheAccounts([r.staff]);
+            await rememberOffline(r.staff, pin);
             props.onDone(toLocalStaff(r.staff));
             return null;
           } catch (e) {
-            return (e as Error).message;
+            if (!isOfflineError(e)) return (e as Error).message;
+            // No network: an authoriser who logged in on this device recently can still authorise.
+            const o = await offlineAuthorize(no, pin, props.req.perm, props.req.title);
+            if ('error' in o) return o.error;
+            await audit(o.staff.id, '离线授权', `${props.req.title} · 云端无法连接`);
+            props.onDone(o.staff);
+            return null;
           }
         }}
       />

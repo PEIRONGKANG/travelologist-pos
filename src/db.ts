@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  AuditLog, Category, DiscountTier, Ingredient, Member, MemberCard, Order, Perm, Product,
+  AuditLog, OfflineCred, Category, DiscountTier, Ingredient, Member, MemberCard, Order, Perm, Product,
   Purchase, Refund, Role, Setting, Staff,
 } from './types';
 import { uid } from './util';
@@ -19,6 +19,7 @@ class PosDB extends Dexie {
   orders!: Table<Order, string>;
   refunds!: Table<Refund, string>;
   audit!: Table<AuditLog, string>;
+  offline!: Table<OfflineCred, string>;
 
   constructor() {
     super('travelologist-pos');
@@ -39,6 +40,8 @@ class PosDB extends Dexie {
     });
     // v2: staff log in with 工号 + PIN.
     this.version(2).stores({ staff: 'id, &employeeNo' });
+    // v3: offline login records (PIN hashes of staff who logged in here while online).
+    this.version(3).stores({ offline: 'staffId, &employeeNo' });
   }
 }
 
