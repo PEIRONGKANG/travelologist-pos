@@ -28,8 +28,8 @@ function useManageable() {
   return roles.filter((r) => tierOf(role) === 'admin' || RANK[tierOf(role)] > RANK[tierOf(r)]);
 }
 
-function StaffList() {
-  const { api, roles, toast } = useSession();
+export function StaffList() {
+  const { api, roles, toast, local } = useSession();
   const manageable = useManageable();
   const [list, setList] = useState<CloudStaff[] | null>(null);
   const [err, setErr] = useState('');
@@ -40,11 +40,11 @@ function StaffList() {
     try {
       const r = await api<{ staff: CloudStaff[] }>('staff.list');
       setList(r.staff);
-      await cacheAccounts(r.staff);
+      if (local) await cacheAccounts(r.staff);
     } catch (e) {
       setErr((e as Error).message);
     }
-  }, [api]);
+  }, [api, local]);
   useEffect(() => { load(); }, [load]);
 
   const nextNo = () => {
@@ -143,7 +143,7 @@ function StaffDialog(props: { init: Partial<CloudStaff>; isNew: boolean; roles: 
   );
 }
 
-function RoleMatrix() {
+export function RoleMatrix() {
   const { api, role: myRole, roles, refresh, toast } = useSession();
   const [busy, setBusy] = useState('');
   const [name, setName] = useState('');

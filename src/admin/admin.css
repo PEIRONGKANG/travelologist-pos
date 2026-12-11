@@ -1,0 +1,36 @@
+/* Web admin: top bar instead of the till's side rail; the page scrolls; works on a phone. */
+body { overflow: auto; }
+#root { min-height: 100%; }
+.admin-brand { display: flex; align-items: center; gap: 10px; }
+.admin-brand .logo { width: 34px; height: 34px; color: #b98a52; flex: none; }
+.admin-brand b { display: block; font-size: 16px; }
+.admin-brand small { color: var(--muted); font-size: 13px; }
+
+.admin-login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
+.admin-card { width: 100%; max-width: 460px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 10px 40px rgba(36, 26, 20, .08); }
+.admin-card h2 { font-size: 19px; }
+.admin-card .cred { align-self: stretch; max-width: none; }
+.admin-card .staff-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.admin-foot { border-top: 1px dashed var(--line); padding-top: 10px; }
+.admin-foot .toolbar { margin: 8px 0 0; }
+
+.admin-root { min-height: 100vh; display: flex; flex-direction: column; }
+.admin-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 10px max(3vw, 14px); background: #fff; border-bottom: 1px solid var(--line); }
+.admin-top .tabs { margin-right: auto; }
+.admin-user { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-user small { color: var(--muted); }
+.admin-main { padding: 20px max(3vw, 14px) 40px; max-width: 1240px; width: 100%; margin: 0 auto; }
+
+@media (max-width: 700px) {
+  .admin-top { gap: 10px; }
+  .admin-top .tabs { order: 3; width: 100%; overflow-x: auto; }
+  .admin-user small { display: none; }
+  .admin-main .tbl { font-size: 13px; }
+  .admin-main .tbl td, .admin-main .tbl th { padding: 8px 6px; }
+  .admin-card { padding: 20px; }
+}
+@media (max-width: 700px) {
+  .admin-main .tbl td { word-break: keep-all; }
+  /* Least needed on a phone: update time (accounts) / device (records). */
+  .admin-main .tbl th:nth-child(5), .admin-main .tbl td:nth-child(5) { display: none; }
+}

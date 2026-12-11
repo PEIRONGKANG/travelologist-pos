@@ -10,7 +10,9 @@
     "pack:mac": "npm run build && node scripts/pack-mac.cjs",
     "pack:win": "npm run build && node scripts/pack-win.cjs",
     "test:cloud": "node --test cloud/test/core.test.cjs",
-    "cloud:dev": "node cloud/dev-server.cjs"
+    "cloud:dev": "node cloud/dev-server.cjs",
+    "build:admin": "tsc --noEmit && vite build --config vite.admin.config.ts && node scripts/admin-index.cjs",
+    "dev:admin": "vite --open /admin.html"
   },
   "dependencies": {},
   "devDependencies": {

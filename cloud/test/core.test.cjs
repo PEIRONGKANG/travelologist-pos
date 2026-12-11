@@ -198,3 +198,18 @@ test('login tells the device which offline-login records to drop', async () => {
   const r = await ok('login', { roleId: 'role-admin', employeeNo: '0001', pin: '2468', offlineCache: cache });
   assert.deepEqual(r.revoked.sort(), [li.staff.id, wang.staff.id, 'staff-gone'].sort());
 });
+
+test('audit.list: newest first, names resolved, only for account managers / log viewers', async () => {
+  const { ok, err, login, clock } = setup();
+  const admin = await login('role-admin', '0001', '0000', '2468');
+  await ok('staff.save', { token: admin.token, staff: { employeeNo: '1003', name: '小李', roleId: 'role-cashier' }, pin: '0000' });
+  clock.advance(1000);
+  await err('login', { roleId: 'role-admin', employeeNo: '0001', pin: '9999' });
+  const { entries } = await ok('audit.list', { token: admin.token, limit: 50 });
+  assert.equal(entries[0].action, '验证失败');
+  assert.equal(entries[0].who, '综合管理（0001）');
+  assert.ok(entries.some((e) => e.action === '新增员工' && e.detail.includes('小李')));
+  for (let i = 1; i < entries.length; i++) assert.ok(entries[i - 1].at >= entries[i].at);
+  const cashier = await login('role-cashier', '1003', '0000', '1357');
+  assert.equal((await err('audit.list', { token: cashier.token })).status, 403);
+});

@@ -8,6 +8,7 @@
 // Run from the repository root:
 //   cd cloud && npm install && ENV_ID=你的环境ID node deploy.cjs
 // Optional: TCB_REGION (default ap-shanghai), FORCE=1 to overwrite an existing pos-api function.
+// CODE_ONLY=1: update an existing pos-api's code only, keeping its configuration (e.g. CLOUDBASE_APIKEY).
 'use strict';
 const path = require('path');
 const CloudBase = require('@cloudbase/manager-node');
@@ -29,6 +30,20 @@ function need(v, what) {
   // Behind a proxy (HTTPS_PROXY), the management SDK must be told to use it.
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || undefined;
   const app = new CloudBase({ secretId, secretKey, envId, region, proxy });
+
+  if (process.env.CODE_ONLY === '1') {
+    const varNames = async () => ((await app.functions.getFunctionDetail(NAME)).Environment?.Variables || []).map((v) => v.Key).sort().join(',');
+    const before = await varNames();
+    console.log(`只更新云函数 ${NAME} 的代码（保留配置和环境变量）…`);
+    await app.functions.updateFunctionCode({
+      func: { name: NAME, installDependency: true, ignore: ['node_modules'] },
+      functionRootPath: path.join(__dirname, 'functions'),
+      deployMode: 'zip',
+    });
+    const after = await varNames();
+    console.log(before === after ? `环境变量未改变：${after || '（无）'}` : `注意：环境变量从 [${before}] 变成了 [${after}]，请到控制台检查`);
+    return;
+  }
 
   // 1. Function. Refuse to overwrite a pos-api that may belong to another project, unless told to.
   let exists = false;

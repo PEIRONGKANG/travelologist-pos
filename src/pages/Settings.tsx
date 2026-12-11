@@ -84,7 +84,7 @@ export function SettingsPage() {
 
 /** Change my own PIN; checked and stored in the cloud. Open to every account. */
 export function PinDialog(props: { onClose: () => void }) {
-  const { api, toast, staff } = useSession();
+  const { api, toast, staff, local } = useSession();
   const [old, setOld] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
@@ -95,7 +95,7 @@ export function PinDialog(props: { onClose: () => void }) {
     setBusy(true);
     try {
       await api('changePin', { oldPin: old, newPin: pin });
-      await rememberOffline({ ...staff, employeeNo: staff.employeeNo ?? '' }, pin);
+      if (local) await rememberOffline({ ...staff, employeeNo: staff.employeeNo ?? '' }, pin);
       toast('PIN 已修改');
       props.onClose();
     } catch (e) {

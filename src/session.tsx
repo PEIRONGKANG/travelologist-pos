@@ -18,6 +18,8 @@ interface AuthRequest {
 
 interface Session {
   staff: Staff;
+  /** Desktop app: keeps local copies of accounts and a local log. The web admin page does not. */
+  local: boolean;
   /** Logged in from this device's offline records; cloud features are unavailable. */
   offline: boolean;
   role: Role | undefined;
@@ -50,7 +52,8 @@ export async function cacheAccounts(staff: CloudStaff[], roles?: Role[]) {
   if (roles) await db.roles.bulkPut(roles);
 }
 
-export function SessionProvider(props: { login: LoginResult; onLogout: () => void; children: ReactNode }) {
+export function SessionProvider(props: { login: LoginResult; onLogout: () => void; children: ReactNode; local?: boolean }) {
+  const local = props.local !== false;
   const token = props.login.token;
   const [role, setRole] = useState<Role>(props.login.role);
   const [roles, setRoles] = useState<Role[]>(props.login.roles);
@@ -86,8 +89,8 @@ export function SessionProvider(props: { login: LoginResult; onLogout: () => voi
     const r = await api<{ staff: CloudStaff; role: Role; roles: Role[] }>('me');
     setRole(r.role);
     setRoles(r.roles);
-    await cacheAccounts([r.staff], r.roles);
-  }, [api]);
+    if (local) await cacheAccounts([r.staff], r.roles);
+  }, [api, local]);
 
   const authorize = useCallback(
     (perm: Perm, title: string, opts?: { confirm?: boolean }) =>
@@ -101,11 +104,11 @@ export function SessionProvider(props: { login: LoginResult; onLogout: () => voi
 
   const logout = useCallback(() => {
     if (token) cloud('logout', { token }).catch(() => {});
-    audit(staff.id, '退出', staff.name);
+    if (local) audit(staff.id, '退出', staff.name);
     onLogout();
-  }, [token, staff.id, staff.name, onLogout]);
+  }, [token, staff.id, staff.name, onLogout, local]);
 
-  const value: Session = { staff, offline, role, roles, can, authorize, api, refresh, toast, logout };
+  const value: Session = { staff, local, offline, role, roles, can, authorize, api, refresh, toast, logout };
 
   return (
     <Ctx.Provider value={value}>

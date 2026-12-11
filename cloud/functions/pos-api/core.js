@@ -283,6 +283,23 @@ function createApi(store, now = () => Date.now()) {
       return { staff: publicStaff({ _id: id, ...doc }) };
     },
 
+    /** Cloud log of logins, authorisations and account changes, newest first. */
+    async 'audit.list'({ token, limit }) {
+      const me = await session(token);
+      if (me.staff.mustChangePin) fail(403, '请先修改初始 PIN');
+      if (!roleCan(me.role, 'staff.manage') && !roleCan(me.role, 'audit.view')) fail(403, '没有权限');
+      const n = Math.max(1, Math.min(500, Number(limit) || 200));
+      const rows = await store.recent(C.audit, 'at', n);
+      const names = new Map((await store.find(C.staff, {}, 1000)).map((s) => [s._id, `${s.name}（${s.employeeNo}）`]));
+      return {
+        entries: rows.map((r) => ({
+          at: r.at, action: r.action, detail: r.detail, device: r.device || '',
+          who: r.staffId ? names.get(r.staffId) || r.staffId : '系统',
+          requestedBy: r.requestedBy ? names.get(r.requestedBy) || r.requestedBy : '',
+        })),
+      };
+    },
+
     async 'roles.save'({ token, role: input }) {
       const me = await requirePerm(token, 'staff.manage');
       if (!input || !String(input.name || '').trim()) fail(400, '请填写身份名称');

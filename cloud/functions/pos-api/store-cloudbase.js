@@ -31,6 +31,11 @@ function createCloudbaseStore() {
       const r = await withCollection(col, (c) => c.where(query).limit(limit).get());
       return r.data || [];
     },
+    /** Newest `limit` documents by `field`. */
+    async recent(col, field, limit = 200) {
+      const r = await withCollection(col, (c) => c.orderBy(field, 'desc').limit(limit).get());
+      return r.data || [];
+    },
     async count(col, query) {
       const r = await withCollection(col, (c) => c.where(query).count());
       return r.total || 0;
