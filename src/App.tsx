@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { audit, db, seedIfEmpty } from './db';
 import { cloud, deviceName, getCloudUrl, isOfflineError, normalizeCloudUrl, setCloudUrl, type LoginResult } from './cloud';
 import { offlineCacheSummary, offlineLogin, rememberOffline, revokeOffline } from './offline';
-import { CredentialForm } from './ui/credentials';
+import { CredentialForm, PasswordInput } from './ui/credentials';
+import { passwordProblem, PASSWORD_HINT } from './password';
 import { PrintHost } from './ui/receipt';
 import type { Perm, Role } from './types';
 import { cacheAccounts, SessionProvider, useSession } from './session';
@@ -14,7 +15,7 @@ import { MenuPage } from './pages/Menu';
 import { InventoryPage } from './pages/Inventory';
 import { ReportsPage } from './pages/Reports';
 import { StaffPage } from './pages/Staff';
-import { PinDialog, SettingsPage } from './pages/Settings';
+import { AccountDialog, SettingsPage } from './pages/Settings';
 import { AuditPage } from './pages/Audit';
 
 type PageKey = 'pos' | 'orders' | 'members' | 'menu' | 'inventory' | 'reports' | 'staff' | 'audit' | 'settings';
@@ -158,7 +159,7 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
                 ))}
               </div>
             )}
-            <p className="small muted">工号由综合管理统一分配。忘记 PIN 请联系综合管理重置。</p>
+            <p className="small muted">用工号登录；如果设置过账号名或邮箱，也可以用它们登录。忘记密码请联系综合管理重置。</p>
           </>
         ) : (
           <>
@@ -169,11 +170,11 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
               onSubmit={async (no, pin) => {
                 try {
                   const r = await cloud<LoginResult>('login', {
-                    roleId: role.id, employeeNo: no, pin, device: deviceName(), offlineCache: await offlineCacheSummary(),
+                    roleId: role.id, id: no, pin, device: deviceName(), offlineCache: await offlineCacheSummary(),
                   });
                   await revokeOffline(r.revoked ?? []);
                   await cacheAccounts([r.staff], r.roles);
-                  // An initial PIN is not remembered; the new one is, once changed.
+                  // An initial password is not remembered; the new one is, once changed.
                   if (!r.staff.mustChangePin) await rememberOffline(r.staff, pin);
                   await audit(r.staff.id, '登录', `${r.staff.name}（${r.role.name}，工号 ${r.staff.employeeNo}）`);
                   props.onLogin(r);
@@ -199,7 +200,7 @@ function Login(props: { onLogin: (r: LoginResult) => void }) {
   );
 }
 
-/** An initial PIN (0000 for 0001, or one set by 综合管理) must be replaced before using the system. */
+/** An initial password (0000 for 0001, or one set by 综合管理) must be replaced before using the system. */
 function ForceChangePin(props: { login: LoginResult; onDone: () => void; onCancel: () => void }) {
   const [old, setOld] = useState('');
   const [pin, setPin] = useState('');
@@ -208,11 +209,12 @@ function ForceChangePin(props: { login: LoginResult; onDone: () => void; onCance
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4,8}$/.test(pin)) return setErr('新 PIN 须为 4–8 位数字');
-    if (pin !== pin2) return setErr('两次输入不一致');
+    const problem = passwordProblem(pin, { avoid: [props.login.staff.employeeNo, props.login.staff.username, props.login.staff.email] });
+    if (problem) return setErr(problem);
+    if (pin !== pin2) return setErr('两次输入的新密码不一致');
     setBusy(true);
     try {
-      // The PIN just used to log in is the old one; the cloud checks it again.
+      // The password just used to log in is the old one; the cloud checks it again.
       await cloud('changePin', { token: props.login.token, oldPin: old, newPin: pin });
       await rememberOffline(props.login.staff, pin);
       props.onDone();
@@ -222,19 +224,16 @@ function ForceChangePin(props: { login: LoginResult; onDone: () => void; onCance
       setBusy(false);
     }
   };
-  const f = (v: string, set: (s: string) => void, auto?: boolean) => (
-    <input type="password" inputMode="numeric" autoFocus={auto} value={v} onChange={(e) => set(e.target.value.replace(/\D/g, ''))} />
-  );
   return (
     <div className="login">
       <Brand />
       <form className="login-card" onSubmit={save}>
-        <h2>{props.login.staff.name}，请先修改初始 PIN</h2>
-        <p className="muted">工号 {props.login.staff.employeeNo} 还在使用初始 PIN。修改后才能进入系统。新 PIN 为 4–8 位数字，不要用重复或连续的数字。</p>
-        <label className="field"><span>初始 PIN</span>{f(old, setOld, true)}</label>
+        <h2>{props.login.staff.name}，请先修改初始密码</h2>
+        <p className="muted">工号 {props.login.staff.employeeNo} 还在使用初始密码，修改后才能进入系统。新密码：{PASSWORD_HINT}。</p>
+        <label className="field"><span>初始密码</span><PasswordInput value={old} onChange={setOld} autoFocus autoComplete="current-password" /></label>
         <div className="two">
-          <label className="field"><span>新 PIN</span>{f(pin, setPin)}</label>
-          <label className="field"><span>再次输入新 PIN</span>{f(pin2, setPin2)}</label>
+          <label className="field"><span>新密码</span><PasswordInput value={pin} onChange={setPin} /></label>
+          <label className="field"><span>再次输入新密码</span><PasswordInput value={pin2} onChange={setPin2} /></label>
         </div>
         {err && <p className="err">{err}</p>}
         <button className="primary big" type="submit" disabled={busy}>修改并进入</button>
@@ -278,7 +277,7 @@ function Shell() {
         <div className="side-user">
           <div><b>{staff.name}</b><small>{role?.name}</small><small>工号 {staff.employeeNo}</small></div>
           <div className="side-actions">
-            <button onClick={() => setPinOpen(true)}>改 PIN</button>
+            <button onClick={() => setPinOpen(true)}>我的账号</button>
             <button onClick={logout}>退出</button>
           </div>
         </div>
@@ -286,7 +285,7 @@ function Shell() {
       <main className="main">
         {offline && (
           <div className="offline-banner" role="status">
-            <span><b>离线模式</b>：连不上云端，已用本机记录登录。收银、会员、订单照常使用；员工账号和改 PIN 需要联网。</span>
+            <span><b>离线模式</b>：连不上云端，已用本机记录登录。收银、会员、订单照常使用；员工账号和「我的账号」需要联网。</span>
             <button className="ghost sm" onClick={async () => {
               try {
                 await cloud('ping');
@@ -308,7 +307,7 @@ function Shell() {
         {current === 'settings' && <SettingsPage />}
         {!current && <div className="empty">当前身份没有可用的功能，请联系综合管理分配权限。</div>}
       </main>
-      {pinOpen && <PinDialog onClose={() => setPinOpen(false)} />}
+      {pinOpen && <AccountDialog onClose={() => setPinOpen(false)} />}
     </div>
   );
 }

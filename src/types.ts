@@ -32,7 +32,7 @@ export interface Role {
 
 export interface Staff {
   id: string;
-  /** 工号: assigned by the 项目经理, used with the PIN to log in. Unique. */
+  /** 工号: assigned by 综合管理; one of the ways to log in. Unique. */
   employeeNo?: string;
   name: string;
   roleId: string;
@@ -263,16 +263,18 @@ export interface Setting {
 
 /**
  * Offline login record for a staff member who logged in on this device while online.
- * Holds a PBKDF2 hash of the PIN, never the PIN. Valid for a limited number of days after the last online login.
+ * Holds a PBKDF2 hash of the password, never the password. Valid for a limited number of days after the last online login.
  */
 export interface OfflineCred {
   staffId: string;
   employeeNo: string;
   name: string;
   roleId: string;
+  /** Everything this person can log in with here: 工号 (upper case), account name and email (lower case). */
+  ids: string[];
   salt: string;
   verifier: string;
-  /** When this verifier was made (sent to the cloud to detect PIN changes elsewhere). */
+  /** When this verifier was made (sent to the cloud to detect password / login-name changes elsewhere). */
   cachedAt: number;
   /** Last successful online login or authorisation on this device. */
   lastOnlineAt: number;

@@ -343,7 +343,7 @@ input[type=date] { width: auto; }
 /* 工号 + PIN form */
 .cred { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 340px; align-self: center; }
 .cred .field { margin-bottom: 4px; }
-.cred .big-input { text-align: center; letter-spacing: .12em; font-weight: 600; }
+.cred .big-input { font-size: 18px; }
 .field-label { font-size: 13px; color: var(--muted); font-weight: 500; }
 .modal .cred { margin: 4px auto 0; }
 .link.back { align-self: flex-start; padding-left: 0; }
@@ -358,3 +358,8 @@ form.login-card { margin: 0; }
 .offline-note p { margin: 0; }
 .main { display: flex; flex-direction: column; }
 .main > .pos { flex: 1; min-height: 0; height: auto; }
+.pw-wrap { position: relative; display: flex; align-items: center; }
+.pw-wrap input { padding-right: 56px; }
+.pw-toggle { position: absolute; right: 6px; }
+.cred .primary.big { margin-top: 4px; }
+.temp-pw { font: 600 26px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; background: var(--soft); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; margin: 10px 0; user-select: all; }

@@ -38,8 +38,29 @@ const fail = (status, message) => { throw new ApiError(status, message); };
 
 const normNo = (no) => String(no ?? '').trim().toUpperCase();
 const NO_RE = /^[A-Z0-9]{2,10}$/;
-const PIN_RE = /^\d{4,8}$/;
-const weakPin = (pin) => /^(\d)\1+$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin);
+// Passwords: letters (case-sensitive), digits and common symbols, at most 12 characters.
+// One a person chooses: 6–12 and not trivially guessable. A temporary one set by 综合管理: 4–12.
+const PW_CHARS = /^[A-Za-z0-9!@#$%^&*._-]+$/;
+const PW_MIN = 6;
+const PW_MAX = 12;
+const TEMP_MIN = 4;
+const COMMON_PW = ['password', 'passw0rd', 'qwerty', 'qwerty123', 'abc123', 'abcdef', 'abcd1234', 'admin', 'admin123',
+  'iloveyou', '111111', '123123', '123456', '1234567', '12345678', '666666', '888888', '88888888', '000000', 'a123456'];
+const SEQS = ['0123456789', '9876543210', 'abcdefghijklmnopqrstuvwxyz', 'zyxwvutsrqponmlkjihgfedcba', 'qwertyuiop', 'asdfghjkl'];
+function passwordProblem(pw, { temp = false, staff } = {}) {
+  const p = String(pw ?? '');
+  const min = temp ? TEMP_MIN : PW_MIN;
+  if (p.length < min || p.length > PW_MAX) return `密码须为 ${min}–${PW_MAX} 位`;
+  if (!PW_CHARS.test(p)) return '密码只能使用大小写字母、数字和 !@#$%^&*._- 这些符号';
+  if (temp) return null;
+  const low = p.toLowerCase();
+  if (/^(.)\1+$/.test(p) || SEQS.some((q) => q.includes(low)) || COMMON_PW.includes(low)) return '密码太简单，请不要用重复、连续或常见的密码';
+  if (staff && [staff.employeeNo, staff.username, staff.email].some((x) => x && String(x).toLowerCase() === low)) return '密码不能与工号、账号名或邮箱相同';
+  return null;
+}
+// Optional login names a person can add after logging in.
+const USER_RE = /^[a-z][a-z0-9._-]{2,19}$/;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 function hashPin(pin, salt = crypto.randomBytes(16).toString('hex')) {
@@ -55,6 +76,7 @@ function pinMatches(staff, pin) {
 const roleCan = (role, perm) => !!role && (role.tier === 'admin' || (role.perms || []).includes(perm));
 const publicStaff = (s) => ({
   id: s._id, employeeNo: s.employeeNo, name: s.name, roleId: s.roleId, active: s.active,
+  username: s.username || '', email: s.email || '', lockedUntil: s.lockedUntil || 0,
   mustChangePin: !!s.mustChangePin, createdAt: s.createdAt, updatedAt: s.updatedAt,
 });
 const publicRole = (r) => ({ id: r._id, name: r.name, tier: r.tier, perms: r.perms, sort: r.sort });
@@ -95,21 +117,55 @@ function createApi(store, now = () => Date.now()) {
     return (await store.find(C.staff, { employeeNo: no }, 1))[0] || null;
   }
 
+  /** A person logs in with their 工号, the account name they chose, or their email. */
+  async function findByIdentifier(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return null;
+    if (s.includes('@')) return (await store.find(C.staff, { email: s.toLowerCase() }, 1))[0] || null;
+    return (await findByNo(s.toUpperCase())) || (await store.find(C.staff, { usernameLower: s.toLowerCase() }, 1))[0] || null;
+  }
+
+  /** 工号, account names and emails must all point to one person; account names may not look like someone's 工号. */
+  async function checkIdentifiers(id, { employeeNo, username, email }) {
+    if (employeeNo) {
+      const t = await findByNo(employeeNo);
+      if (t && t._id !== id) fail(409, `工号 ${employeeNo} 已分配给 ${t.name}`);
+      const u = (await store.find(C.staff, { usernameLower: employeeNo.toLowerCase() }, 1))[0];
+      if (u && u._id !== id) fail(409, `工号 ${employeeNo} 与 ${u.name} 的账号名相同，请换一个`);
+    }
+    if (username) {
+      if (!USER_RE.test(username)) fail(400, '账号名为 3–20 位，以字母开头，可用小写字母、数字和 . _ -');
+      const u = (await store.find(C.staff, { usernameLower: username }, 1))[0];
+      if (u && u._id !== id) fail(409, '该账号名已被使用');
+      const n = await findByNo(username.toUpperCase());
+      if (n && n._id !== id) fail(409, '该账号名与某位员工的工号相同，请换一个');
+    }
+    if (email) {
+      if (!EMAIL_RE.test(email) || email.length > 100) fail(400, '邮箱格式不正确');
+      const e = (await store.find(C.staff, { email }, 1))[0];
+      if (e && e._id !== id) fail(409, '该邮箱已被其他账号使用');
+    }
+  }
+
+  async function endSessions(staffId) {
+    for (const x of await store.find(C.sessions, { staffId }, 200)) await store.remove(C.sessions, x._id);
+  }
+
   /** Wrong-PIN bookkeeping with lockout. Returns the error to show. */
   async function wrongPin(staff, no, purpose) {
-    if (!staff) return '工号或 PIN 不正确';
+    if (!staff) return '账号或密码不正确';
     const n = (staff.failCount || 0) + 1;
     const locked = n >= MAX_FAILS;
     await store.update(C.staff, staff._id, { failCount: locked ? 0 : n, lockedUntil: locked ? now() + LOCK_MS : 0 });
     await log(staff._id, locked ? '工号锁定' : '验证失败', `${purpose}（工号 ${no}）`);
-    return locked ? '错误次数过多，该工号锁定 5 分钟' : `工号或 PIN 不正确（还可尝试 ${MAX_FAILS - n} 次）`;
+    return locked ? '错误次数过多，该账号锁定 5 分钟' : `账号或密码不正确（还可尝试 ${MAX_FAILS - n} 次）`;
   }
 
   /** 工号 + PIN check shared by login and authorisation. `accept` adds the identity / permission rule. */
-  async function checkCredentials(rawNo, pin, accept, purpose) {
-    const no = normNo(rawNo);
-    if (!no || !pin) fail(400, '请输入工号和 PIN');
-    const staff = await findByNo(no);
+  async function checkCredentials(rawId, pin, accept, purpose) {
+    const no = String(rawId ?? '').trim();
+    if (!no || !pin) fail(400, '请输入工号（或账号名、邮箱）和密码');
+    const staff = await findByIdentifier(no);
     if (staff && staff.lockedUntil > now()) {
       fail(423, `错误次数过多，请 ${Math.ceil((staff.lockedUntil - now()) / 60000)} 分钟后再试`);
     }
@@ -118,7 +174,7 @@ function createApi(store, now = () => Date.now()) {
     if (!accept(staff, role)) {
       // Right PIN, wrong identity or no permission: refused, but not counted as a guess.
       await log(staff._id, '验证失败', `${purpose}：身份或权限不符（工号 ${no}）`);
-      fail(403, '工号或 PIN 不正确，或身份 / 权限不符');
+      fail(403, '账号或密码不正确，或身份 / 权限不符');
     }
     if (staff.failCount) await store.update(C.staff, staff._id, { failCount: 0, lockedUntil: 0 });
     return { staff, role };
@@ -136,14 +192,14 @@ function createApi(store, now = () => Date.now()) {
 
   async function requirePerm(token, perm) {
     const s = await session(token);
-    if (s.staff.mustChangePin) fail(403, '请先修改初始 PIN');
+    if (s.staff.mustChangePin) fail(403, '请先修改初始密码');
     if (!roleCan(s.role, perm)) fail(403, '没有权限');
     return s;
   }
 
-  function checkNewPin(pin) {
-    if (!PIN_RE.test(String(pin || ''))) fail(400, 'PIN 须为 4–8 位数字');
-    if (weakPin(String(pin))) fail(400, 'PIN 太简单，请不要用重复或连续的数字');
+  function checkNewPassword(pw, staff) {
+    const problem = passwordProblem(pw, { staff });
+    if (problem) fail(400, problem);
   }
 
   /** May `actor` (with role `actorRole`) create / edit someone in `targetRole`? */
@@ -163,7 +219,8 @@ function createApi(store, now = () => Date.now()) {
     for (const c of cache.slice(0, 200)) {
       if (!c || typeof c.id !== 'string') continue;
       const s = await store.get(C.staff, c.id);
-      if (!s || !s.active || s.roleId !== c.roleId || (s.pinChangedAt || 0) > Number(c.at || 0)) out.push(c.id);
+      const at = Number(c.at || 0);
+      if (!s || !s.active || s.roleId !== c.roleId || (s.pinChangedAt || 0) > at || (s.idsChangedAt || 0) > at) out.push(c.id);
     }
     return out;
   }
@@ -180,11 +237,11 @@ function createApi(store, now = () => Date.now()) {
       return { roles: (await allRoles()).map(publicRole) };
     },
 
-    async login({ roleId, employeeNo, pin, device, offlineCache }) {
+    async login({ roleId, id, employeeNo, pin, device, offlineCache }) {
       await seed();
       const role = await store.get(C.roles, roleId);
       if (!role) fail(400, '请选择身份');
-      const { staff } = await checkCredentials(employeeNo, pin, (s) => s.roleId === roleId, `${role.name}登录`);
+      const { staff } = await checkCredentials(id ?? employeeNo, pin, (s) => s.roleId === roleId, `${role.name}登录`);
       const token = crypto.randomBytes(32).toString('hex');
       const expiresAt = now() + SESSION_MS;
       await store.put(C.sessions, sha256(token), { staffId: staff._id, createdAt: now(), expiresAt, device: String(device || '').slice(0, 60) });
@@ -211,20 +268,20 @@ function createApi(store, now = () => Date.now()) {
 
     async changePin({ token, oldPin, newPin }) {
       const { staff } = await session(token);
-      if (!pinMatches(staff, String(oldPin || ''))) fail(400, '原 PIN 不正确');
-      checkNewPin(newPin);
-      if (String(newPin) === String(oldPin)) fail(400, '新 PIN 不能与原 PIN 相同');
+      if (!pinMatches(staff, String(oldPin || ''))) fail(400, '原密码不正确');
+      checkNewPassword(newPin, staff);
+      if (String(newPin) === String(oldPin)) fail(400, '新密码不能与原密码相同');
       const { salt, hash } = hashPin(String(newPin));
       await store.update(C.staff, staff._id, { pinHash: hash, pinSalt: salt, pinChangedAt: now(), mustChangePin: false, updatedAt: now() });
-      await log(staff._id, '修改 PIN', staff.name);
+      await log(staff._id, '修改密码', staff.name);
       return { ok: true };
     },
 
     /** Someone at the till asks a holder of `perm` to authorise an action with their own 工号 + PIN. */
-    async verify({ token, employeeNo, pin, perm, purpose }) {
+    async verify({ token, id, employeeNo, pin, perm, purpose }) {
       const s = await session(token);
       if (!ALL_PERMS.includes(perm)) fail(400, '未知权限');
-      const { staff, role } = await checkCredentials(employeeNo, pin,
+      const { staff, role } = await checkCredentials(id ?? employeeNo, pin,
         (st, r) => !st.mustChangePin && roleCan(r, perm), String(purpose || '授权').slice(0, 60));
       await log(staff._id, '授权', `${String(purpose || '').slice(0, 60)}（操作人 ${s.staff.name}）`, { requestedBy: s.staff._id });
       return { staff: publicStaff(staff), role: publicRole(role) };
@@ -236,7 +293,7 @@ function createApi(store, now = () => Date.now()) {
       return { staff: staff.map(publicStaff).sort((a, b) => a.employeeNo.localeCompare(b.employeeNo, 'en', { numeric: true })) };
     },
 
-    /** Create or edit an account. A new account (or a PIN reset) must change its PIN at first login. */
+    /** Create or edit an account. A new account (or a password reset) must change its password at first login. */
     async 'staff.save'({ token, staff: input, pin }) {
       const me = await requirePerm(token, 'staff.manage');
       if (!input) fail(400, '缺少员工信息');
@@ -247,8 +304,10 @@ function createApi(store, now = () => Date.now()) {
       const role = await store.get(C.roles, input.roleId);
       if (!role) fail(400, '请选择身份');
       if (!canManage(me.role, role)) fail(403, `无权设置「${role.name}」账号`);
-      const taken = await findByNo(no);
-      if (taken && taken._id !== input.id) fail(409, `工号 ${no} 已分配给 ${taken.name}`);
+      // Account name / email are optional; '' clears them. Leaving them out keeps what is stored.
+      const username = input.username === undefined ? undefined : String(input.username || '').trim().toLowerCase();
+      const email = input.email === undefined ? undefined : String(input.email || '').trim().toLowerCase();
+      await checkIdentifiers(input.id, { employeeNo: no, username, email });
 
       const old = input.id ? await store.get(C.staff, input.id) : null;
       if (input.id && !old) fail(404, '员工不存在');
@@ -259,9 +318,10 @@ function createApi(store, now = () => Date.now()) {
           const admins = (await store.find(C.staff, { roleId: 'role-admin', active: true }, 100)).filter((s) => s._id !== old._id);
           if (!admins.length) fail(400, '至少需要保留一个在职的综合管理账号');
         }
-      } else if (!pin) fail(400, '请为新员工设置初始 PIN');
+      } else if (!pin) fail(400, '请为新员工设置初始密码');
       if (pin != null && pin !== '') {
-        if (!PIN_RE.test(String(pin))) fail(400, '初始 PIN 须为 4–8 位数字');
+        const problem = passwordProblem(pin, { temp: true });
+        if (problem) fail(400, `初始密码：${problem}`);
       }
 
       const id = old ? old._id : 'staff-' + crypto.randomBytes(8).toString('hex');
@@ -270,23 +330,69 @@ function createApi(store, now = () => Date.now()) {
         employeeNo: no, name, roleId: role._id, active: input.active !== false, updatedAt: now(),
       };
       delete doc._id;
+      if (username !== undefined && username !== (old?.username || '')) Object.assign(doc, { username, usernameLower: username, idsChangedAt: now() });
+      if (email !== undefined && email !== (old?.email || '')) Object.assign(doc, { email, idsChangedAt: now() });
       if (pin) {
         const { salt, hash } = hashPin(String(pin));
         Object.assign(doc, { pinHash: hash, pinSalt: salt, pinChangedAt: now(), mustChangePin: true, failCount: 0, lockedUntil: 0 });
       }
       await store.put(C.staff, id, doc);
-      if (!doc.active) {
-        for (const s of await store.find(C.sessions, { staffId: id }, 100)) await store.remove(C.sessions, s._id);
-      }
+      if (!doc.active || (pin && old)) await endSessions(id);
       const what = old ? '修改员工' : '新增员工';
-      await log(me.staff._id, what, `${name}（${role.name}，工号 ${no}）${pin && old ? '，重置 PIN' : ''}${doc.active ? '' : '，停用'}`);
+      await log(me.staff._id, what, `${name}（${role.name}，工号 ${no}）${pin && old ? '，重置密码' : ''}${doc.active ? '' : '，停用'}`);
       return { staff: publicStaff({ _id: id, ...doc }) };
+    },
+
+    /**
+     * 重置账号: a temporary password the person must change at next login; also unlocks and signs them out.
+     */
+    async 'staff.resetPassword'({ token, id, pin }) {
+      const me = await requirePerm(token, 'staff.manage');
+      const st = await store.get(C.staff, id);
+      if (!st) fail(404, '员工不存在');
+      if (st._id === me.staff._id) fail(400, '自己的密码请在「我的账号」里修改');
+      if (!canManage(me.role, await roleOf(st))) fail(403, '无权重置该账号');
+      const problem = passwordProblem(pin, { temp: true });
+      if (problem) fail(400, `临时密码：${problem}`);
+      const { salt, hash } = hashPin(String(pin));
+      await store.update(C.staff, id, {
+        pinHash: hash, pinSalt: salt, pinChangedAt: now(), mustChangePin: true, failCount: 0, lockedUntil: 0, updatedAt: now(),
+      });
+      await endSessions(id);
+      await log(me.staff._id, '重置密码', `${st.name}（工号 ${st.employeeNo}），需在下次登录时修改`);
+      return { ok: true };
+    },
+
+    async 'staff.unlock'({ token, id }) {
+      const me = await requirePerm(token, 'staff.manage');
+      const st = await store.get(C.staff, id);
+      if (!st) fail(404, '员工不存在');
+      if (!canManage(me.role, await roleOf(st))) fail(403, '无权操作该账号');
+      await store.update(C.staff, id, { failCount: 0, lockedUntil: 0 });
+      await log(me.staff._id, '解除锁定', `${st.name}（工号 ${st.employeeNo}）`);
+      return { ok: true };
+    },
+
+    /** After logging in, a person may add an account name and / or email to log in with. Needs their password. */
+    async 'account.update'({ token, password, username, email }) {
+      const me = await session(token);
+      if (me.staff.mustChangePin) fail(403, '请先修改初始密码');
+      if (!pinMatches(me.staff, String(password || ''))) fail(400, '当前密码不正确');
+      const u = String(username || '').trim().toLowerCase();
+      const e = String(email || '').trim().toLowerCase();
+      await checkIdentifiers(me.staff._id, { username: u, email: e });
+      const patch = { updatedAt: now() };
+      if (u !== (me.staff.username || '')) Object.assign(patch, { username: u, usernameLower: u, idsChangedAt: now() });
+      if (e !== (me.staff.email || '')) Object.assign(patch, { email: e, idsChangedAt: now() });
+      await store.update(C.staff, me.staff._id, patch);
+      await log(me.staff._id, '修改登录方式', `账号名：${u || '无'}；邮箱：${e || '无'}`);
+      return { staff: publicStaff({ ...me.staff, ...patch }) };
     },
 
     /** Cloud log of logins, authorisations and account changes, newest first. */
     async 'audit.list'({ token, limit }) {
       const me = await session(token);
-      if (me.staff.mustChangePin) fail(403, '请先修改初始 PIN');
+      if (me.staff.mustChangePin) fail(403, '请先修改初始密码');
       if (!roleCan(me.role, 'staff.manage') && !roleCan(me.role, 'audit.view')) fail(403, '没有权限');
       const n = Math.max(1, Math.min(500, Number(limit) || 200));
       const rows = await store.recent(C.audit, 'at', n);

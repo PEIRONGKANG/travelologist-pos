@@ -10,6 +10,11 @@ export interface CloudStaff {
   roleId: string;
   active: boolean;
   mustChangePin: boolean;
+  /** Optional login names the person added: account name (lower case) and email. */
+  username?: string;
+  email?: string;
+  /** Locked after too many wrong passwords, until this time. */
+  lockedUntil?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -85,7 +90,7 @@ export interface LoginResult {
 /** A network failure (cloud unreachable / timeout), as opposed to the cloud saying no. */
 export const isOfflineError = (e: unknown) => e instanceof CloudError && e.status === 0;
 
-/** The cloud account as the local Staff record used for names in orders, receipts and logs (no PIN). */
+/** The cloud account as the local Staff record used for names in orders, receipts and logs (no password). */
 export const toLocalStaff = (s: CloudStaff): Staff => ({
   id: s.id, employeeNo: s.employeeNo, name: s.name, roleId: s.roleId, pinHash: '', active: s.active, createdAt: s.createdAt,
 });

@@ -11,7 +11,7 @@ import { Modal } from './ui/kit';
 interface AuthRequest {
   perm: Perm;
   title: string;
-  /** Ask for 工号 + PIN even when the signed-in user holds the permission. */
+  /** Ask for 工号 + password even when the signed-in user holds the permission. */
   confirm: boolean;
   resolve: (s: Staff | null) => void;
 }
@@ -25,7 +25,7 @@ interface Session {
   role: Role | undefined;
   roles: Role[];
   can: (p: Perm) => boolean;
-  /** Ask someone holding `perm` to authorise with their 工号 + PIN (checked in the cloud). Resolves to that person, or null. */
+  /** Ask someone holding `perm` to authorise with their 工号 + password (checked in the cloud). Resolves to that person, or null. */
   authorize: (perm: Perm, title: string, opts?: { confirm?: boolean }) => Promise<Staff | null>;
   /** Call the cloud with this session's token. An expired session logs out. */
   api: <T = unknown>(action: string, params?: Record<string, unknown>) => Promise<T>;
@@ -46,7 +46,7 @@ export function useStaffNames() {
   return useLiveQuery(async () => new Map((await db.staff.toArray()).map((s) => [s.id, s.name])), [], new Map<string, string>());
 }
 
-/** Keep a local copy of cloud accounts (no PIN) and roles, so names show on orders, receipts and logs offline. */
+/** Keep a local copy of cloud accounts (no password) and roles, so names show on orders, receipts and logs offline. */
 export async function cacheAccounts(staff: CloudStaff[], roles?: Role[]) {
   await db.staff.bulkPut(staff.map(toLocalStaff));
   if (roles) await db.roles.bulkPut(roles);
@@ -137,12 +137,12 @@ function AuthDialog(props: { req: AuthRequest; api: Session['api']; onDone: (s: 
   return (
     <Modal title={props.req.title} onClose={() => props.onDone(null)} width={420}>
       <p className="muted">
-        {perm?.managerOnly ? '只有项目经理或综合管理可以授权，' : `需要具有「${perm?.label}」权限的人员授权，`}请输入授权人的工号和 PIN。
+        {perm?.managerOnly ? '只有项目经理或综合管理可以授权，' : `需要具有「${perm?.label}」权限的人员授权，`}请输入授权人的工号（或账号名、邮箱）和密码。
       </p>
       <CredentialForm
         onSubmit={async (no, pin) => {
           try {
-            const r = await props.api<{ staff: CloudStaff }>('verify', { employeeNo: no, pin, perm: props.req.perm, purpose: props.req.title });
+            const r = await props.api<{ staff: CloudStaff }>('verify', { id: no, pin, perm: props.req.perm, purpose: props.req.title });
             await cacheAccounts([r.staff]);
             await rememberOffline(r.staff, pin);
             props.onDone(toLocalStaff(r.staff));

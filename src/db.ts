@@ -38,10 +38,13 @@ class PosDB extends Dexie {
       refunds: 'id, day, createdAt, orderId, cardId',
       audit: 'id, at',
     });
-    // v2: staff log in with 工号 + PIN.
+    // v2: staff log in with 工号 + password.
     this.version(2).stores({ staff: 'id, &employeeNo' });
-    // v3: offline login records (PIN hashes of staff who logged in here while online).
+    // v3: offline login records (password hashes of staff who logged in here while online).
     this.version(3).stores({ offline: 'staffId, &employeeNo' });
+    // v4: offline login also by account name / email (any entry of ids).
+    this.version(4).stores({ offline: 'staffId, &employeeNo, *ids' }).upgrade((tx) =>
+      tx.table('offline').toCollection().modify((c: { employeeNo: string; ids?: string[] }) => { c.ids = [c.employeeNo]; }));
   }
 }
 

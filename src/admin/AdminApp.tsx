@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cloud, getCloudUrl, normalizeCloudUrl, setCloudUrl, type LoginResult } from '../cloud';
 import { roleCan } from '../auth';
 import { SessionProvider, useSession } from '../session';
-import { CredentialForm } from '../ui/credentials';
+import { CredentialForm, PasswordInput } from '../ui/credentials';
+import { passwordProblem, PASSWORD_HINT } from '../password';
 import { Empty, Tabs } from '../ui/kit';
 import { RoleMatrix, StaffList } from '../pages/Staff';
-import { PinDialog } from '../pages/Settings';
+import { AccountDialog } from '../pages/Settings';
 import type { Role } from '../types';
 import { fmtTime } from '../util';
 
@@ -117,7 +118,7 @@ function AdminLogin(props: { onLogin: (r: LoginResult) => void }) {
               key={role.id}
               onSubmit={async (no, pin) => {
                 try {
-                  const r = await cloud<LoginResult>('login', { roleId: role.id, employeeNo: no, pin, device: '网页管理端' });
+                  const r = await cloud<LoginResult>('login', { roleId: role.id, id: no, pin, device: '网页管理端' });
                   if (r.staff.mustChangePin) { setPending({ login: r, pin }); return null; }
                   return await finish(r);
                 } catch (e) {
@@ -150,8 +151,9 @@ function ChangeInitialPin(props: { login: LoginResult; oldPin: string; onDone: (
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4,8}$/.test(pin)) return setErr('新 PIN 须为 4–8 位数字');
-    if (pin !== pin2) return setErr('两次输入不一致');
+    const problem = passwordProblem(pin, { avoid: [props.login.staff.employeeNo, props.login.staff.username, props.login.staff.email] });
+    if (problem) return setErr(problem);
+    if (pin !== pin2) return setErr('两次输入的新密码不一致');
     setBusy(true);
     try {
       await cloud('changePin', { token: props.login.token, oldPin: props.oldPin, newPin: pin });
@@ -162,15 +164,12 @@ function ChangeInitialPin(props: { login: LoginResult; oldPin: string; onDone: (
       setBusy(false);
     }
   };
-  const f = (v: string, set: (s: string) => void, auto?: boolean) => (
-    <input type="password" inputMode="numeric" autoFocus={auto} value={v} onChange={(e) => set(e.target.value.replace(/\D/g, ''))} />
-  );
   return (
     <form onSubmit={save}>
-      <h2>{props.login.staff.name}，请先修改初始 PIN</h2>
-      <p className="muted">工号 {props.login.staff.employeeNo} 还在使用初始 PIN。新 PIN 为 4–8 位数字，不要用重复或连续的数字。</p>
-      <label className="field"><span>新 PIN</span>{f(pin, setPin, true)}</label>
-      <label className="field"><span>再次输入新 PIN</span>{f(pin2, setPin2)}</label>
+      <h2>{props.login.staff.name}，请先修改初始密码</h2>
+      <p className="muted">工号 {props.login.staff.employeeNo} 还在使用初始密码。新密码：{PASSWORD_HINT}。</p>
+      <label className="field"><span>新密码</span><PasswordInput value={pin} onChange={setPin} autoFocus /></label>
+      <label className="field"><span>再次输入新密码</span><PasswordInput value={pin2} onChange={setPin2} /></label>
       {err && <p className="err">{err}</p>}
       <div className="btn-row">
         <button className="primary" type="submit" disabled={busy}>修改并进入</button>
@@ -210,7 +209,7 @@ function AdminShell() {
         <Tabs value={tab} onChange={setTab} items={tabs} />
         <div className="admin-user">
           <span><b>{staff.name}</b> <small>{role?.name} · 工号 {staff.employeeNo}</small></span>
-          <button className="ghost sm" onClick={() => setPinOpen(true)}>改 PIN</button>
+          <button className="ghost sm" onClick={() => setPinOpen(true)}>我的账号</button>
           <button className="ghost sm" onClick={logout}>退出</button>
         </div>
       </header>
@@ -219,7 +218,7 @@ function AdminShell() {
         {tab === 'roles' && <RoleMatrix />}
         {tab === 'log' && <CloudLog />}
       </main>
-      {pinOpen && <PinDialog onClose={() => setPinOpen(false)} />}
+      {pinOpen && <AccountDialog onClose={() => setPinOpen(false)} />}
     </div>
   );
 }
