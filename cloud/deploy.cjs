@@ -26,11 +26,19 @@ function need(v, what) {
   need(secretId, '环境变量 TENCENTCLOUD_SECRETID');
   need(secretKey, '环境变量 TENCENTCLOUD_SECRETKEY');
   need(envId, '环境变量 ENV_ID（云开发环境 ID）');
-  const app = new CloudBase({ secretId, secretKey, envId, region });
+  // Behind a proxy (HTTPS_PROXY), the management SDK must be told to use it.
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || undefined;
+  const app = new CloudBase({ secretId, secretKey, envId, region, proxy });
 
   // 1. Function. Refuse to overwrite a pos-api that may belong to another project, unless told to.
   let exists = false;
-  try { await app.functions.getFunctionDetail(NAME); exists = true; } catch { /* not there yet */ }
+  try {
+    await app.functions.getFunctionDetail(NAME);
+    exists = true;
+  } catch (e) {
+    // Only "not found" means it is free to create; any other error (network, permission) stops here.
+    if (!/ResourceNotFound|not\s*exist|不存在/i.test(`${e.code || ''} ${e.message || e}`)) throw e;
+  }
   if (exists && process.env.FORCE !== '1') {
     console.error(`环境 ${envId} 里已经有名为 ${NAME} 的云函数。确认它就是收银系统的、可以覆盖，再加 FORCE=1 重新运行。`);
     process.exit(1);
@@ -66,7 +74,8 @@ function need(v, what) {
   const url = `https://${DefaultDomain}${PATH}`;
 
   // The function needs a moment after deploying (and installing dependencies) before it answers.
-  for (let i = 0; i < 30; i++) {
+  const tries = Number(process.env.PING_TRIES || 30);
+  for (let i = 0; i < tries; i++) {
     try {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"ping"}' });
       const j = await r.json();
