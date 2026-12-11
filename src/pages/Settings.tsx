@@ -70,7 +70,7 @@ export function SettingsPage() {
       </section>
       <section className="panel narrow">
         <h3>关于</h3>
-        <p className="small muted">Travelologist POS 0.4.0 · 登录由云端验证，业务数据保存在本机</p>
+        <p className="small muted">Travelologist POS 0.4.1 · 登录由云端验证，业务数据保存在本机</p>
       </section>
       {restore && (
         <Modal title="确认恢复数据" onClose={() => setRestore(null)} width={440}

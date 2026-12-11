@@ -44,6 +44,23 @@ app.whenReady().then(() => {
     return { ok: true, path: filePath };
   });
 
+  // Cloud calls go through the main process: the CloudBase gateway does not send CORS headers,
+  // so the page (origin app://pos) could not read the responses itself.
+  ipcMain.handle('cloud-post', async (_e, { url, body }) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return { error: 'bad-url' };
+    try {
+      const r = await net.fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: String(body ?? ''),
+        signal: AbortSignal.timeout(12000),
+      });
+      return { status: r.status, text: await r.text() };
+    } catch {
+      return { error: 'network' };
+    }
+  });
+
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([

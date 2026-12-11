@@ -66,6 +66,7 @@ declare global {
     native?: {
       platform: string;
       saveFile: (name: string, content: string) => Promise<{ ok: boolean; path?: string }>;
+      cloudPost?: (url: string, body: string) => Promise<{ status?: number; text?: string; error?: string }>;
     };
   }
 }

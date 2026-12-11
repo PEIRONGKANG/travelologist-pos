@@ -38,28 +38,35 @@ export function normalizeCloudUrl(raw: string): string {
 /** POST { action, ...params } and unwrap { ok, data | error }. Network problems become a readable error. */
 export async function cloud<T = unknown>(action: string, params: Record<string, unknown> = {}, url = getCloudUrl()): Promise<T> {
   if (!url) throw new CloudError(0, '尚未设置云端地址');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, ...params }),
-      signal: ctrl.signal,
-    });
-  } catch {
-    throw new CloudError(0, '无法连接云端，请检查网络后重试');
-  } finally {
-    clearTimeout(timer);
+  const body = JSON.stringify({ action, ...params });
+  let status: number;
+  let text: string;
+  if (window.native?.cloudPost) {
+    // Desktop app: sent by the main process (no CORS there; the CloudBase gateway sends no CORS headers).
+    const r = await window.native.cloudPost(url, body);
+    if (r.error || r.status === undefined) throw new CloudError(0, '无法连接云端，请检查网络后重试');
+    status = r.status;
+    text = r.text ?? '';
+  } else {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal });
+      status = res.status;
+      text = await res.text();
+    } catch {
+      throw new CloudError(0, '无法连接云端，请检查网络后重试');
+    } finally {
+      clearTimeout(timer);
+    }
   }
   let json: { ok: boolean; data?: T; status?: number; error?: string };
   try {
-    json = await res.json();
+    json = JSON.parse(text);
   } catch {
-    throw new CloudError(res.status, `云端返回异常（HTTP ${res.status}），请检查云端地址`);
+    throw new CloudError(status, `云端返回异常（HTTP ${status}），请检查云端地址`);
   }
-  if (!json.ok) throw new CloudError(json.status ?? res.status, json.error ?? '云端出错');
+  if (!json.ok) throw new CloudError(json.status ?? status, json.error ?? '云端出错');
   return json.data as T;
 }
 
