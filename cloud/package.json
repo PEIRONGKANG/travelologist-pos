@@ -1,0 +1,11 @@
+{
+  "name": "travelologist-pos-cloud",
+  "private": true,
+  "description": "Deploy tooling for the pos-api CloudBase function",
+  "scripts": {
+    "deploy": "node deploy.cjs"
+  },
+  "dependencies": {
+    "@cloudbase/manager-node": "^4.10.6"
+  }
+}

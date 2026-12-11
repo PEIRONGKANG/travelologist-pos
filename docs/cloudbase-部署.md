@@ -90,23 +90,25 @@
 - **名单自动清理**：每次有人在这台电脑联网登录时，云端会通知本机删除以下员工的离线记录：已停用、已改过 PIN、已更换身份。
 - **局限**：被停用的员工，在这台电脑下一次有人联网登录之前，仍可离线登录。如果有员工离职、需要立即生效，请在离职当天让任意一人在每台收银机上联网登录一次；或在「设置」里点「清除本机离线名单」。
 
-## 用命令行部署（可选）
+## 用脚本一键部署（可选）
 
-如果你习惯用命令行，安装 CloudBase CLI 后，在仓库根目录运行：
+`cloud/deploy.cjs` 会自动完成第 2–4 步：
+- 创建或更新云函数，并在线安装依赖。
+- 建好四个集合，设为仅管理端可读写。
+- 开启 `/pos-api` 访问路径，并确认它能正常响应。
+- 最后打印出要填进收银程序的云端地址。
+
+运行前需要一对只有云开发权限（`QcloudTCBFullAccess`）的子用户 API 密钥，放在环境变量 `TENCENTCLOUD_SECRETID` 和 `TENCENTCLOUD_SECRETKEY` 里：
 
 ```bash
-npm i -g @cloudbase/cli
+cd cloud && npm install
 ```
 
 ```bash
-tcb login
+ENV_ID=你的环境ID node deploy.cjs
 ```
 
-```bash
-cd cloud && ENV_ID=你的环境ID tcb fn deploy pos-api
-```
-
-HTTP 访问路由仍按第 3 步在控制台配置。
+脚本会先检查环境里是否已有名为 `pos-api` 的云函数，以及 `/pos-api` 访问路径是否已被占用；如果有，会停下来，不会覆盖。部署完成后，建议删除这对密钥。
 
 ## 本地开发与测试
 
