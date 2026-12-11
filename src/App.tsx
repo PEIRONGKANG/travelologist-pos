@@ -34,7 +34,12 @@ const NAV: { key: PageKey; label: string; perm?: Perm; icon: string }[] = [
 
 export function App() {
   const [ready, setReady] = useState(false);
-  const [hasUrl, setHasUrl] = useState(() => !!getCloudUrl());
+  const [hasUrl, setHasUrl] = useState(() => {
+    // Web build on the website: the cloud is the site's own /pos-api, so there is nothing to set up.
+    const def = import.meta.env.VITE_DEFAULT_CLOUD;
+    if (!getCloudUrl() && def) setCloudUrl(new URL(def, location.origin).toString());
+    return !!getCloudUrl();
+  });
   const [login, setLogin] = useState<LoginResult | null>(null);
   useEffect(() => {
     seedIfEmpty().then(() => setReady(true));

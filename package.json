@@ -12,7 +12,8 @@
     "test:cloud": "node --test cloud/test/core.test.cjs",
     "cloud:dev": "node cloud/dev-server.cjs",
     "build:admin": "tsc --noEmit && vite build --config vite.admin.config.ts && node scripts/admin-index.cjs",
-    "dev:admin": "vite --open /admin.html"
+    "dev:admin": "vite --open /admin.html",
+    "build:web": "tsc --noEmit && VITE_DEFAULT_CLOUD=/pos-api vite build --outDir dist-web"
   },
   "dependencies": {},
   "devDependencies": {

@@ -97,5 +97,5 @@ export const toLocalStaff = (s: CloudStaff): Staff => ({
 
 export function deviceName() {
   const p = window.native?.platform;
-  return p === 'darwin' ? 'Mac' : p === 'win32' ? 'Windows' : navigator.platform || 'browser';
+  return p === 'darwin' ? 'Mac' : p === 'win32' ? 'Windows' : '网页版';
 }
